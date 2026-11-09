@@ -22,7 +22,7 @@
   - Correction based on how much it changes the ellipse
   - Trajectory-to-go heuristic based on orbital element error from target elements
 - Optimization
-  - 
+  -   b
 
 
 ## Ideas (post everything)
@@ -34,7 +34,6 @@
   - averaged dynamics and open loop control
 - *Eclipse*
   - Issue
-    - Planner averages thrust over time due to eclipse fraction
     - Propagator accounts for eclipse
     - If caught behind ellipse a lot, then adds eccentricity
   - Solution

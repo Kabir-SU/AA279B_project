@@ -6,11 +6,11 @@ Run from the repo root:
 """
 
 import time
-import numpy as np
 
-from sim import Satellite, Simulator, walker
-from constants import MU_EARTH, R_EARTH, J2, DAY_TO_SEC, VELOCITY_SLICE
+import numpy as np
 from astro import cart_to_coe
+from constants import DAY_TO_SEC, J2, MU_EARTH, R_EARTH, VELOCITY_SLICE
+from sim import Satellite, Simulator, walker
 
 
 def hdr(name):
@@ -24,7 +24,10 @@ def two_body_closure():
     T_period = 2.0 * np.pi * np.sqrt(a**3 / MU_EARTH)
     sat = Satellite.from_elements(
         elements=(a, 0.001, np.deg2rad(45.0), 0.3, 0.5, 0.7),
-        mass=100.0, area=1.0, cd=2.2, name="kep",
+        mass=100.0,
+        area=1.0,
+        cd=2.2,
+        name="kep",
     )
     sim = Simulator([sat], perturbations=())
     _, states = sim.propagate((0.0, T_period), t_eval=np.array([0.0, T_period]))
@@ -40,15 +43,21 @@ def j2_nodal_regression():
     inc = np.deg2rad(51.6)
     sat = Satellite.from_elements(
         elements=(a, e, inc, 0.0, 0.0, 0.0),
-        mass=420000.0, area=2500.0, cd=2.2, name="iss",
+        mass=420000.0,
+        area=2500.0,
+        cd=2.2,
+        name="iss",
     )
     sim = Simulator([sat], perturbations=("J2",))
-    times, states = sim.propagate((0.0, DAY_TO_SEC),
-                                  t_eval=np.linspace(0.0, DAY_TO_SEC, 500))
-    raans = np.unwrap([
-        cart_to_coe(states[0, :3, k], states[0, VELOCITY_SLICE, k], MU_EARTH)[3]
-        for k in range(len(times))
-    ])
+    times, states = sim.propagate(
+        (0.0, DAY_TO_SEC), t_eval=np.linspace(0.0, DAY_TO_SEC, 500)
+    )
+    raans = np.unwrap(
+        [
+            cart_to_coe(states[0, :3, k], states[0, VELOCITY_SLICE, k], MU_EARTH)[3]
+            for k in range(len(times))
+        ]
+    )
     slope, _ = np.polyfit(times, raans, 1)
     n = np.sqrt(MU_EARTH / a**3)
     p = a * (1.0 - e**2)
@@ -66,29 +75,38 @@ def drag_decay():
     T_orbit = 2.0 * np.pi * np.sqrt(a0**3 / MU_EARTH)
     sat = Satellite.from_elements(
         elements=(a0, 0.001, np.deg2rad(51.6), 0.0, 0.0, 0.0),
-        mass=420000.0, area=2500.0, cd=2.2, name="iss",
+        mass=420000.0,
+        area=2500.0,
+        cd=2.2,
+        name="iss",
     )
     sim = Simulator([sat], perturbations=("J2", "drag"))
-    times, states = sim.propagate((0.0, DAY_TO_SEC),
-                                  t_eval=np.linspace(0.0, DAY_TO_SEC, 2000))
-    smas = np.array([
-        cart_to_coe(states[0, :3, k], states[0, VELOCITY_SLICE, k], MU_EARTH)[0]
-        for k in range(len(times))
-    ])
+    times, states = sim.propagate(
+        (0.0, DAY_TO_SEC), t_eval=np.linspace(0.0, DAY_TO_SEC, 2000)
+    )
+    smas = np.array(
+        [
+            cart_to_coe(states[0, :3, k], states[0, VELOCITY_SLICE, k], MU_EARTH)[0]
+            for k in range(len(times))
+        ]
+    )
     # Average over first and last orbit to suppress J2 short-period oscillations
     sma_first = smas[times < T_orbit].mean()
     sma_last = smas[times > (times[-1] - T_orbit)].mean()
     print(f"<a> first orbit = {sma_first:.4f} km   (alt {sma_first - R_EARTH:.3f} km)")
     print(f"<a> last orbit  = {sma_last:.4f} km   (alt {sma_last - R_EARTH:.3f} km)")
-    print(f"delta_<a>       = {(sma_last - sma_first) * 1000.0:+.1f} m "
-          f"(expect negative, O(100 m/day) for ISS at 400 km)")
+    print(
+        f"delta_<a>       = {(sma_last - sma_first) * 1000.0:+.1f} m "
+        f"(expect negative, O(100 m/day) for ISS at 400 km)"
+    )
 
 
 def walker_geometry():
     """Walker 24/6/2: 6 planes at 60 deg RAAN spacing, 30 deg phase offset between planes."""
     hdr("Walker 24/6/2 geometry")
-    sats = walker(T=24, P=6, F=2, a=26559.0, e=0.0, inc_deg=55.0,
-                  mass=1500.0, area=10.0, cd=2.2)
+    sats = walker(
+        T=24, P=6, F=2, a=26559.0, e=0.0, inc_deg=55.0, mass=1500.0, area=10.0, cd=2.2
+    )
     elements = np.array([cart_to_coe(s.r, s.v, MU_EARTH) for s in sats])
     raans_deg = np.rad2deg(elements[:, 3]).reshape(6, 4)
     ms_deg = np.rad2deg(elements[:, 5]).reshape(6, 4)
@@ -96,11 +114,14 @@ def walker_geometry():
     for p in range(6):
         print(f"  {p}   |  {raans_deg[p, 0]:6.2f}   |     {ms_deg[p, 0]:6.2f}")
     inter_plane = (ms_deg[1, 0] - ms_deg[0, 0]) % 360.0
-    print(f"inter-plane phase offset = {inter_plane:.2f} deg   "
-          f"(expected {2 * 360 / 24:.2f})")
+    print(
+        f"inter-plane phase offset = {inter_plane:.2f} deg   "
+        f"(expected {2 * 360 / 24:.2f})"
+    )
     raan_spacing = (raans_deg[1, 0] - raans_deg[0, 0]) % 360.0
-    print(f"RAAN spacing             = {raan_spacing:.2f} deg   "
-          f"(expected {360 / 6:.2f})")
+    print(
+        f"RAAN spacing             = {raan_spacing:.2f} deg   (expected {360 / 6:.2f})"
+    )
 
 
 def vectorization_scaling():
@@ -109,12 +130,17 @@ def vectorization_scaling():
 
     def build(N):
         if N == 1:
-            return [Satellite.from_elements(
-                elements=(7000.0, 0.001, np.deg2rad(55.0), 0.0, 0.0, 0.0),
-                mass=100.0, area=1.0, cd=2.2,
-            )]
-        return walker(T=N, P=6, F=1, a=7000.0, e=0.001, inc_deg=55.0,
-                      mass=100.0, area=1.0, cd=2.2)
+            return [
+                Satellite.from_elements(
+                    elements=(7000.0, 0.001, np.deg2rad(55.0), 0.0, 0.0, 0.0),
+                    mass=100.0,
+                    area=1.0,
+                    cd=2.2,
+                )
+            ]
+        return walker(
+            T=N, P=6, F=1, a=7000.0, e=0.001, inc_deg=55.0, mass=100.0, area=1.0, cd=2.2
+        )
 
     def run(sats):
         sim = Simulator(sats, perturbations=("J2", "drag"))

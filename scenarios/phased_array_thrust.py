@@ -6,8 +6,7 @@ Run from the repository root: python -m scenarios.phased_array_thrust
 from pathlib import Path
 
 import numpy as np
-
-from constants import DAY_TO_SEC, POSITION_SLICE, VELOCITY_SLICE, MASS_INDEX
+from constants import DAY_TO_SEC, MASS_INDEX, POSITION_SLICE, VELOCITY_SLICE
 from plots import summary
 from sim import Satellite, Simulator, Thruster
 
@@ -27,15 +26,25 @@ def tangential_thrust(t, state):
 def run(show=True):
     phases = [0, 60, 120, 180, 240, 300]
     thruster = Thruster(max_thrust=5, min_thrust=0.01, isp=1000.0)
-    sats = [Satellite.from_elements(
-        elements=(7000.0, 0.001, np.deg2rad(55.0), 0.0, 0.0, np.deg2rad(phase)),
-        mass=100.0, area=1.0, cd=2.2, name=f"sat_{i}",
-        dry_mass=90.0, thruster=thruster, thrust_command=tangential_thrust,
-    ) for i, phase in enumerate(phases)]
+    sats = [
+        Satellite.from_elements(
+            elements=(7000.0, 0.001, np.deg2rad(55.0), 0.0, 0.0, np.deg2rad(phase)),
+            mass=100.0,
+            area=1.0,
+            cd=2.2,
+            name=f"sat_{i}",
+            dry_mass=90.0,
+            thruster=thruster,
+            thrust_command=tangential_thrust,
+        )
+        for i, phase in enumerate(phases)
+    ]
 
     sim = Simulator(sats, perturbations=("J2", "drag"))
     times, states = sim.propagate(
-        (0.0, DURATION), t_eval=np.linspace(0.0, DURATION, 1000), max_step=10.0,
+        (0.0, DURATION),
+        t_eval=np.linspace(0.0, DURATION, 1000),
+        max_step=10.0,
     )
     summary(times, states, sats, name=NAME, show=show, plot_endpoints=True)
     for i, sat in enumerate(sats):

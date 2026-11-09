@@ -34,13 +34,14 @@ from sim import Satellite, Simulator, walker
 from plots import summary
 
 # Walker T/P/F constellation (or build a list of Satellite objects by hand)
-sats = walker(T=24, P=6, F=2,
-              a=7078.0, e=0.0, inc_deg=55.0,
-              mass=500.0, area=5.0, cd=2.2)
+sats = walker(
+    T=24, P=6, F=2, a=7078.0, e=0.0, inc_deg=55.0, mass=500.0, area=5.0, cd=2.2
+)
 
 sim = Simulator(sats, perturbations=("J2", "drag"), earth_rotation=True)
-times, states = sim.propagate(t_span=(0.0, 86400.0),
-                              t_eval=np.linspace(0, 86400.0, 1000))
+times, states = sim.propagate(
+    t_span=(0.0, 86400.0), t_eval=np.linspace(0, 86400.0, 1000)
+)
 # states has shape (N_sats, N_STATES, M_times): ECI position [km], velocity [km/s], mass [kg]
 
 summary(times, states, sats, name="my_run")
@@ -62,13 +63,17 @@ from plots import summary
 
 NAME = "my_scenario"
 
+
 def run():
-    sats = walker(T=..., P=..., F=..., a=..., e=..., inc_deg=...,
-                  mass=..., area=..., cd=2.2)
+    sats = walker(
+        T=..., P=..., F=..., a=..., e=..., inc_deg=..., mass=..., area=..., cd=2.2
+    )
     sim = Simulator(sats, perturbations=("J2", "drag"))
-    times, states = sim.propagate((0.0, DAY_TO_SEC),
-                                  t_eval=np.linspace(0, DAY_TO_SEC, 1000))
+    times, states = sim.propagate(
+        (0.0, DAY_TO_SEC), t_eval=np.linspace(0, DAY_TO_SEC, 1000)
+    )
     summary(times, states, sats, name=NAME)
+
 
 if __name__ == "__main__":
     run()

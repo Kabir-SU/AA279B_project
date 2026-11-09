@@ -5,11 +5,20 @@ flat_state has shape (N_STATES * N,), with each satellite storing
 """
 
 import numpy as np
-
 from constants import (
-    MU_EARTH, R_EARTH, J2, OMEGA_EARTH, G0,
-    N_STATES, POSITION_SLICE, VELOCITY_SLICE, MASS_INDEX,
-    ATMOSPHERE_H0, ATMOSPHERE_RHO0, ATMOSPHERE_H_SCALE, ATMOSPHERE_MAX_ALT,
+    ATMOSPHERE_H0,
+    ATMOSPHERE_H_SCALE,
+    ATMOSPHERE_MAX_ALT,
+    ATMOSPHERE_RHO0,
+    G0,
+    J2,
+    MASS_INDEX,
+    MU_EARTH,
+    N_STATES,
+    OMEGA_EARTH,
+    POSITION_SLICE,
+    R_EARTH,
+    VELOCITY_SLICE,
 )
 
 
@@ -18,12 +27,14 @@ def density(h_km):
     h = np.asarray(h_km, dtype=float)
     idx = np.clip(
         np.searchsorted(ATMOSPHERE_H0, h, side="right") - 1,
-        0, len(ATMOSPHERE_H0) - 1,
+        0,
+        len(ATMOSPHERE_H0) - 1,
     )
     rho = ATMOSPHERE_RHO0[idx] * np.exp(
         -(h - ATMOSPHERE_H0[idx]) / ATMOSPHERE_H_SCALE[idx]
     )
     return np.where((h >= 0.0) & (h < ATMOSPHERE_MAX_ALT), rho, 0.0)
+
 
 def accelerations(t, flat_state, cda, use_j2, use_drag, earth_rotation, satellites):
     """Right-hand side for N-satellite propagation. Returns d/dt flat_state."""
@@ -77,7 +88,9 @@ def accelerations(t, flat_state, cda, use_j2, use_drag, earth_rotation, satellit
         direction = np.asarray(direction, dtype=float)
         norm = np.linalg.norm(direction)
         if direction.shape != (3,) or not 0 < norm < np.inf:
-            raise ValueError("Active thrust requires a finite, nonzero ECI direction vector.")
+            raise ValueError(
+                "Active thrust requires a finite, nonzero ECI direction vector."
+            )
         a[i] += force / mass[i] * direction / norm / 1000.0
         deriv[i, MASS_INDEX] = -force / (sat.thruster.isp * G0)
     deriv[:, POSITION_SLICE] = v

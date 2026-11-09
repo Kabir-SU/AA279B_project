@@ -7,8 +7,43 @@ textbook functions or part of the planner's optimality assumptions.
 """
 
 import numpy as np
+from constants import G0, J2, MU_EARTH, R_EARTH
 
-from constants import R_EARTH, J2, MU_EARTH, G0
+
+def circularization_weight(state, direction, sun_direction):
+    """Throttle weight for eccentricity-reducing, perigee-raising thrust.
+
+    This is a heuristic execution refinement, not part of Apa's algorithms.
+    It preserves steering and never increases thrust above the nominal value.
+    Activation uses the sufficient condition rp*|sin(beta_sun)| >= R_E:
+    even the periapsis-radius circle in the current plane clears the shadow.
+    This guarantees illumination of the osculating ellipse, conservatively.
+    Rates below are the thrust contributions from Gauss/eccentricity-vector
+    dynamics for unit acceleration; gravity and drag are not differentiated.
+    """
+    r, v = state[:3], state[3:6]
+    radius = np.linalg.norm(r)
+    h = np.cross(r, v)
+    eccentricity_vector = ((v @ v - MU_EARTH / radius) * r - (r @ v) * v) / MU_EARTH
+    e = np.linalg.norm(eccentricity_vector)
+    a = 1 / (2 / radius - v @ v / MU_EARTH)
+    sun = np.asarray(sun_direction) / np.linalg.norm(sun_direction)
+    clearance = a * (1 - e) * abs(h @ sun) / np.linalg.norm(h) - R_EARTH
+    if a <= 0 or e >= 1 or clearance < 0:
+        return 1.0  # Keep the original planner command until fully illuminated.
+    if e < 1e-4:
+        return 1.0
+    direction = np.asarray(direction) / np.linalg.norm(direction)
+    e_vector_rate = (
+        2 * (v @ direction) * r - (r @ direction) * v - (r @ v) * direction
+    ) / MU_EARTH
+    e_rate = eccentricity_vector @ e_vector_rate / e
+    a_rate = 2 * a * a / MU_EARTH * (v @ direction)
+    perigee_rate = (1 - e) * a_rate - a * e_rate
+    weight = np.clip(-e_rate * np.linalg.norm(v) / 2, 0, 1) if perigee_rate > 0 else 0.0
+    # Fade out near circularity instead of switching abruptly at the tolerance.
+    strength = np.clip((e - 1e-4) / 1e-3, 0, 1) * np.clip(clearance / 100.0, 0, 1)
+    return float(1 - strength + strength * weight)
 
 
 def make_w_ecl(sun_vector_eci, R_e=R_EARTH):
@@ -25,11 +60,13 @@ def make_w_ecl(sun_vector_eci, R_e=R_EARTH):
     Sumanth R M, "Computation of Eclipse Time for Low-Earth Orbiting Small
     Satellites," Eqs. (5), (7), (10)-(13).
     """
+
     def w_ecl(t, a, i, Omega):
         sun = np.asarray(sun_vector_eci(t), dtype=float)
         sun = sun / np.linalg.norm(sun)
-        normal = np.array([np.sin(i)*np.sin(Omega),
-                           -np.sin(i)*np.cos(Omega), np.cos(i)])
+        normal = np.array(
+            [np.sin(i) * np.sin(Omega), -np.sin(i) * np.cos(Omega), np.cos(i)]
+        )
         sin_beta = np.clip(normal @ sun, -1.0, 1.0)
         ratio = R_e / a
         if abs(sin_beta) >= ratio:
@@ -41,10 +78,25 @@ def make_w_ecl(sun_vector_eci, R_e=R_EARTH):
 
 
 def algorithm_1(
-    t_i, a_i, a_f, i_i, i_f, Omega_i, m_i, I_sp,
-    T_max, rho_0, H_0, C_D, S, N, w_ecl,
-    mu=MU_EARTH, R_e=R_EARTH,
-    *, return_details=False,
+    t_i,
+    a_i,
+    a_f,
+    i_i,
+    i_f,
+    Omega_i,
+    m_i,
+    I_sp,
+    T_max,
+    rho_0,
+    H_0,
+    C_D,
+    S,
+    N,
+    w_ecl,
+    mu=MU_EARTH,
+    R_e=R_EARTH,
+    *,
+    return_details=False,
 ):
     """Estimate an averaged Edelbaum transfer (a_i, i_i) -> (a_f, i_f).
 
@@ -124,9 +176,21 @@ def algorithm_1(
 
     if a_i == a_f and i_i == i_f:
         result = (0.0, 0.0, 0.0)
-        return (*result, {"t": np.array([t_i]), "a": np.array([a_i]),
-                          "i": np.array([i_i]), "Omega": np.array([Omega_i]),
-                          "m": np.array([m_i]), "beta": np.array([0.0])}) if return_details else result
+        return (
+            (
+                *result,
+                {
+                    "t": np.array([t_i]),
+                    "a": np.array([a_i]),
+                    "i": np.array([i_i]),
+                    "Omega": np.array([Omega_i]),
+                    "m": np.array([m_i]),
+                    "beta": np.array([0.0]),
+                },
+            )
+            if return_details
+            else result
+        )
 
     # 1
     V_i = np.sqrt(mu / a_i)
@@ -135,10 +199,7 @@ def algorithm_1(
     f_t = T_max / m_i / 1000.0
 
     # 2
-    Delta_V_f = np.sqrt(
-        V_i**2 + V_f**2
-        - 2 * V_i * V_f * np.cos(np.pi / 2 * Delta_i)
-    )
+    Delta_V_f = np.sqrt(V_i**2 + V_f**2 - 2 * V_i * V_f * np.cos(np.pi / 2 * Delta_i))
 
     # 3: Use the steering magnitude; step 10 applies the inclination sign.
     beta_0 = np.arctan2(
@@ -161,27 +222,23 @@ def algorithm_1(
 
     # 5–12
     for k in range(N):
-        t[k] = t_i + k * Delta_t                         # 6
-        Delta_V[k] = (t[k] - t_i) * f_t                 # 7
+        t[k] = t_i + k * Delta_t  # 6
+        Delta_V[k] = (t[k] - t_i) * f_t  # 7
 
-        a[k] = mu / (                                  # 8
-            V_i**2 + Delta_V[k]**2
-            - 2 * V_i * Delta_V[k] * np.cos(beta_0)
+        a[k] = mu / (  # 8
+            V_i**2 + Delta_V[k] ** 2 - 2 * V_i * Delta_V[k] * np.cos(beta_0)
         )
 
-        V[k] = np.sqrt(mu / a[k])                       # 9
+        V[k] = np.sqrt(mu / a[k])  # 9
 
-        i[k] = i_i + 2 * np.sign(Delta_i) / np.pi * (    # 10
-            np.arctan2(
-                (Delta_V[k] - V_i * np.cos(beta_0)),
-                (V_i * np.sin(beta_0))
-            )
-            + np.pi / 2 - beta_0
+        i[k] = i_i + 2 * np.sign(Delta_i) / np.pi * (  # 10
+            np.arctan2((Delta_V[k] - V_i * np.cos(beta_0)), (V_i * np.sin(beta_0)))
+            + np.pi / 2
+            - beta_0
         )
 
-        beta[k] = np.arctan2(                           # 11
-            V_i * np.sin(beta_0),
-            (V_i * np.cos(beta_0) - Delta_V[k])
+        beta[k] = np.arctan2(  # 11
+            V_i * np.sin(beta_0), (V_i * np.cos(beta_0) - Delta_V[k])
         )
 
     # 13
@@ -190,34 +247,39 @@ def algorithm_1(
 
     # 14–23
     for j in range(N - 1):
-        w = w_ecl(t[j], a[j], i[j], Omega[j])            # 15
+        w = w_ecl(t[j], a[j], i[j], Omega[j])  # 15
 
-        m[j + 1] = m[j] * np.exp(                       # 16
+        m[j + 1] = m[j] * np.exp(  # 16
             -(Delta_V[j + 1] - Delta_V[j]) / (I_sp * G0 / 1000.0)
         )
 
-        m_bar = (m[j] + m[j + 1]) / 2                   # 17
+        m_bar = (m[j] + m[j + 1]) / 2  # 17
 
-        f_d = S * rho_0 * C_D / 2 * 0.5 * (            # 18
-            V[j]**2 / m[j] * np.exp(-(a[j] - R_e) / H_0)
-            + V[j + 1]**2 / m[j + 1]
-            * np.exp(-(a[j + 1] - R_e) / H_0)
+        f_d = (
+            S
+            * rho_0
+            * C_D
+            / 2
+            * 0.5
+            * (  # 18
+                V[j] ** 2 / m[j] * np.exp(-(a[j] - R_e) / H_0)
+                + V[j + 1] ** 2 / m[j + 1] * np.exp(-(a[j + 1] - R_e) / H_0)
+            )
         )
 
-        f_t_j = T_max / m_bar / 1000.0 - f_d * np.cos(           # 19
+        f_t_j = T_max / m_bar / 1000.0 - f_d * np.cos(  # 19
             (beta[j] + beta[j + 1]) / 2
         )
 
-        t[j + 1] = t[j] + (                            # 20
+        t[j + 1] = t[j] + (  # 20
             (Delta_V[j + 1] - Delta_V[j]) / (f_t_j * w)
         )
 
-        Omega_dot_j = (                                # 21
-            -3 / 2 * J2 * np.sqrt(mu / a[j]**3)
-            * (R_e / a[j])**2 * np.cos(i[j])
+        Omega_dot_j = (  # 21
+            -3 / 2 * J2 * np.sqrt(mu / a[j] ** 3) * (R_e / a[j]) ** 2 * np.cos(i[j])
         )
 
-        Omega[j + 1] = Omega[j] + Omega_dot_j * (        # 22
+        Omega[j + 1] = Omega[j] + Omega_dot_j * (  # 22
             t[j + 1] - t[j]
         )
 
@@ -228,10 +290,28 @@ def algorithm_1(
 
 
 def algorithm_2(
-    t_i, a_i, a_f, i_i, i_f, Omega_i, m_i, I_sp,
-    T_max, rho_0, H_0, C_D, S, N,
-    Omega_c_i, a_D, i_D, w_ecl,
-    mu=MU_EARTH, R_e=R_EARTH, *, return_details=False,
+    t_i,
+    a_i,
+    a_f,
+    i_i,
+    i_f,
+    Omega_i,
+    m_i,
+    I_sp,
+    T_max,
+    rho_0,
+    H_0,
+    C_D,
+    S,
+    N,
+    Omega_c_i,
+    a_D,
+    i_D,
+    w_ecl,
+    mu=MU_EARTH,
+    R_e=R_EARTH,
+    *,
+    return_details=False,
 ):
     """Estimate a thrust-drift-thrust transfer with approximate RAAN matching.
 
@@ -308,9 +388,24 @@ def algorithm_2(
     """
     # 1: Initial orbit -> drift orbit
     Delta_V_1, Delta_t_1, Delta_Omega_1, leg1 = algorithm_1(
-        t_i, a_i, a_D, i_i, i_D, Omega_i, m_i, I_sp,
-        T_max, rho_0, H_0, C_D, S, N, w_ecl,
-        mu, R_e, return_details=True,
+        t_i,
+        a_i,
+        a_D,
+        i_i,
+        i_D,
+        Omega_i,
+        m_i,
+        I_sp,
+        T_max,
+        rho_0,
+        H_0,
+        C_D,
+        S,
+        N,
+        w_ecl,
+        mu,
+        R_e,
+        return_details=True,
     )
 
     # Mass after phase 1, needed for the second Algorithm 1 call.
@@ -318,14 +413,28 @@ def algorithm_2(
 
     # 2: Drift orbit -> final orbit (paper's non-iterative approximation).
     Delta_V_3, Delta_t_3, Delta_Omega_3, leg3 = algorithm_1(
-        t_i + Delta_t_1, a_D, a_f, i_D, i_f,
-        Omega_i + Delta_Omega_1, m_D, I_sp,
-        T_max, rho_0, H_0, C_D, S, N, w_ecl,
-        mu, R_e, return_details=True,
+        t_i + Delta_t_1,
+        a_D,
+        a_f,
+        i_D,
+        i_f,
+        Omega_i + Delta_Omega_1,
+        m_D,
+        I_sp,
+        T_max,
+        rho_0,
+        H_0,
+        C_D,
+        S,
+        N,
+        w_ecl,
+        mu,
+        R_e,
+        return_details=True,
     )
 
-    Omega_dot_D = -1.5 * J2 * np.sqrt(mu/a_D**3) * (R_e/a_D)**2 * np.cos(i_D)
-    Omega_dot_c = -1.5 * J2 * np.sqrt(mu/a_f**3) * (R_e/a_f)**2 * np.cos(i_f)
+    Omega_dot_D = -1.5 * J2 * np.sqrt(mu / a_D**3) * (R_e / a_D) ** 2 * np.cos(i_D)
+    Omega_dot_c = -1.5 * J2 * np.sqrt(mu / a_f**3) * (R_e / a_f) ** 2 * np.cos(i_f)
 
     # 3
     Delta_Omega_S = Omega_i + Delta_Omega_1 + Delta_Omega_3
@@ -334,17 +443,26 @@ def algorithm_2(
     # 4: Select the RAAN wrap in the direction of relative precession.
     rate = Omega_dot_D - Omega_dot_c
     gap = Delta_Omega_c - Delta_Omega_S
-    Delta_t_2 = (gap % (2*np.pi))/rate if rate > 0 else -((-gap) % (2*np.pi))/rate
+    Delta_t_2 = (
+        (gap % (2 * np.pi)) / rate if rate > 0 else -((-gap) % (2 * np.pi)) / rate
+    )
 
     # 5: m_D computed above.
     # 6
-    f_d_2 = S * rho_0 * C_D / 2 * mu/(a_D*m_D) * np.exp(-(a_D-R_e)/H_0)
+    f_d_2 = S * rho_0 * C_D / 2 * mu / (a_D * m_D) * np.exp(-(a_D - R_e) / H_0)
 
     # 7
     Delta_V_2 = f_d_2 * Delta_t_2
     Delta_V = Delta_V_1 + Delta_V_2 + Delta_V_3
     ToF = Delta_t_1 + Delta_t_2 + Delta_t_3
     if return_details:
-        return Delta_V, ToF, {"leg1": leg1, "leg3": leg3,
-                             "durations": (Delta_t_1, Delta_t_2, Delta_t_3)}
+        return (
+            Delta_V,
+            ToF,
+            {
+                "leg1": leg1,
+                "leg3": leg3,
+                "durations": (Delta_t_1, Delta_t_2, Delta_t_3),
+            },
+        )
     return Delta_V, ToF

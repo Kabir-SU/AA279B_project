@@ -7,6 +7,7 @@ Keplerian: (a, e, inc, raan, arg_peri, M).
 import numpy as np
 from constants import J2, MU_EARTH, R_EARTH
 
+
 def wrap_to_2pi(angle):
     return angle % (2.0 * np.pi)
 
@@ -25,18 +26,24 @@ def j2_reference(elements, times, epoch=0.0):
     """
 
     a, e, inc, node, omega, mean = elements
-    n = np.sqrt(MU_EARTH/a**3)
-    k = .75*J2*n*(R_EARTH/(a*(1-e*e)))**2
-    node_rate = -2*k*np.cos(inc)
-    omega_rate = k*(5*np.cos(inc)**2-1)
-    mean_rate = n+k*np.sqrt(1-e*e)*(3*np.cos(inc)**2-1)
+    n = np.sqrt(MU_EARTH / a**3)
+    k = 0.75 * J2 * n * (R_EARTH / (a * (1 - e * e))) ** 2
+    node_rate = -2 * k * np.cos(inc)
+    omega_rate = k * (5 * np.cos(inc) ** 2 - 1)
+    mean_rate = n + k * np.sqrt(1 - e * e) * (3 * np.cos(inc) ** 2 - 1)
     if e < 1e-10:
         mean += omega
         omega = 0.0
         mean_rate += omega_rate
         omega_rate = 0.0
-    result = np.repeat(np.array([a, e, inc, node, omega, mean], dtype=float)[:, None], len(times), axis=1)
-    result[3:] += np.array([node_rate, omega_rate, mean_rate])[:, None]*(np.asarray(times)-epoch)
+    result = np.repeat(
+        np.array([a, e, inc, node, omega, mean], dtype=float)[:, None],
+        len(times),
+        axis=1,
+    )
+    result[3:] += np.array([node_rate, omega_rate, mean_rate])[:, None] * (
+        np.asarray(times) - epoch
+    )
     return result
 
 
@@ -57,14 +64,14 @@ def solve_kepler(M, e, eps=1e-12, max_iter=50):
 def rv_perifocal(a, e, E, mu):
     """Position and velocity in the perifocal (PQW) frame."""
     n = np.sqrt(mu / a**3)
-    r = np.array([a * (np.cos(E) - e),
-                  a * np.sqrt(1.0 - e**2) * np.sin(E),
-                  0.0])
-    v = (a * n / (1.0 - e * np.cos(E))) * np.array([
-        -np.sin(E),
-        np.sqrt(1.0 - e**2) * np.cos(E),
-        0.0,
-    ])
+    r = np.array([a * (np.cos(E) - e), a * np.sqrt(1.0 - e**2) * np.sin(E), 0.0])
+    v = (a * n / (1.0 - e * np.cos(E))) * np.array(
+        [
+            -np.sin(E),
+            np.sqrt(1.0 - e**2) * np.cos(E),
+            0.0,
+        ]
+    )
     return r, v
 
 
@@ -73,11 +80,13 @@ def rot_perifocal_to_eci(inc, raan, arg_peri):
     cO, sO = np.cos(raan), np.sin(raan)
     co, so = np.cos(arg_peri), np.sin(arg_peri)
     ci, si = np.cos(inc), np.sin(inc)
-    return np.array([
-        [cO * co - sO * so * ci, -cO * so - sO * co * ci,  sO * si],
-        [sO * co + cO * so * ci, -sO * so + cO * co * ci, -cO * si],
-        [so * si,                 co * si,                 ci     ],
-    ])
+    return np.array(
+        [
+            [cO * co - sO * so * ci, -cO * so - sO * co * ci, sO * si],
+            [sO * co + cO * so * ci, -sO * so + cO * co * ci, -cO * si],
+            [so * si, co * si, ci],
+        ]
+    )
 
 
 def coe_to_cart(elements, mu):
@@ -135,8 +144,9 @@ def cart_to_coe(r_vec, v_vec, mu, tol=1e-10):
         nu = np.arccos(np.clip(cos_nu, -1.0, 1.0))
         if np.dot(r_vec, v_vec) < 0.0:
             nu = 2.0 * np.pi - nu
-        E = 2.0 * np.arctan2(np.sqrt(1.0 - e) * np.sin(0.5 * nu),
-                             np.sqrt(1.0 + e) * np.cos(0.5 * nu))
+        E = 2.0 * np.arctan2(
+            np.sqrt(1.0 - e) * np.sin(0.5 * nu), np.sqrt(1.0 + e) * np.cos(0.5 * nu)
+        )
         M = E - e * np.sin(E)
     elif not equatorial:
         # Circular inclined: argument of latitude from the ascending node.
