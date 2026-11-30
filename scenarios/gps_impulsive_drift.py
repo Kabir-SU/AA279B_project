@@ -27,7 +27,7 @@ from astro import (
     wrap_to_pi,
 )
 from constants import DAY_TO_SEC, MU_EARTH, R_EARTH
-from deployment import plane_crossing
+from deployment import calibrate_transfer, plane_crossing
 from impulsive_planner import algorithm_1, optimize_drift_orbit
 from maneuver import (
     Burn,
@@ -168,22 +168,55 @@ def run(plane=3, tof_max_days=120.0, show=True):
             * np.exp(-(drift.a_D - R_EARTH) / H_0)
         )
         analytic_sk = f_d_2 * drift.tof
+        # First pass: find the crossing to learn the drift orbit's state, then
+        # calibrate the insertion against it, then re-aim. The transfer is the
+        # same for every satellite leaving this drift orbit, so one calibration
+        # serves them all.
         departure = plane_crossing(
-            times, states[0], GPS_I, target_raan, node_rate_c,
-            near=drift.tof - drift.tof * 0.0,
+            times, states[0], GPS_I, target_raan, node_rate_c, near=drift.tof
         )
         index = int(np.searchsorted(times, departure))
         r_dep, v_dep = states[0, :3, index], states[0, 3:6, index]
-        a_dep = cart_to_coe(r_dep, v_dep, MU_EARTH)[0]
-        inc_dep = cart_to_coe(r_dep, v_dep, MU_EARTH)[2]
+        a_dep, _, inc_dep = cart_to_coe(r_dep, v_dep, MU_EARTH)[:3]
+        mass_dep = states[0, 6, index]
+        calibration = calibrate_transfer(
+            hohmann_split(a_dep, GPS_A, abs(GPS_I - inc_dep)),
+            a_dep, GPS_I, mass=mass_dep, area=AREA, isp=ISP, inc_start=inc_dep,
+        )
+        # Aim at the osculating radius whose mean value is the target: drift
+        # rate follows the mean axis, so inserting at an osculating GPS_A would
+        # leave the satellite walking out of its slot.
+        calibration = calibrate_transfer(
+            hohmann_split(
+                a_dep, GPS_A + calibration.axis_offset, abs(GPS_I - inc_dep)
+            ),
+            a_dep, GPS_I, mass=mass_dep, area=AREA, isp=ISP, inc_start=inc_dep,
+        )
+        print(
+            f"  insertion calibrated: apsis bias "
+            f"{calibration.transfer.apsis_targets[0] - GPS_A:+.2f} km, node "
+            f"{np.rad2deg(calibration.node_bias):+.4f} deg, axis offset "
+            f"{calibration.axis_offset:+.3f} km"
+        )
+        # Depart on the crossing of a plane rolled back by the transfer's own
+        # nodal regression, so the drift during the coast lands it on target.
+        departure = plane_crossing(
+            times, states[0], GPS_I, target_raan - calibration.node_bias,
+            node_rate_c, near=departure,
+        )
+        index = int(np.searchsorted(times, departure))
+        r_dep, v_dep = states[0, :3, index], states[0, 3:6, index]
         raan_now = target_raan + node_rate_c * departure
-        insertion = hohmann_split(a_dep, GPS_A, abs(GPS_I - inc_dep))
+        insertion = calibration.transfer
         sign = plane_change_sign(r_dep, v_dep, orbit_normal(GPS_I, raan_now))
         burns = burns + transfer_burns(
             insertion, departure, MU_EARTH, ISP,
             normal_signs=(sign, -sign), inc_target=GPS_I,
         )
-        burns[-1].dv = target_plane(GPS_I, raan_now, MU_EARTH)
+        # Aim the closing burn at the target plane as it stands on arrival.
+        burns[-1].dv = target_plane(
+            GPS_I, raan_now + node_rate_c * insertion.tof, MU_EARTH
+        )
         end = burns[-1].time + 60.0
         print(
             f"\n  drift flown: departure at {departure / DAY_TO_SEC:.3f} d "
@@ -205,10 +238,12 @@ def run(plane=3, tof_max_days=120.0, show=True):
     sim = Simulator([sat], perturbations=("J2", "drag"), rtol=1e-9, atol=1e-11)
     times, states = sim.propagate((0.0, end), t_eval=np.linspace(0.0, end, 40000))
     a, e, inc, node, _, _ = cart_to_coe(states[0, :3, -1], states[0, 3:6, -1], MU_EARTH)
+    axis_offset = calibration.axis_offset if use_drift else 0.0
     raan_f = target_raan + secular_rates(GPS_A, 0.0, GPS_I)[0] * times[-1]
     print(
         f"\nFlown to {times[-1] / DAY_TO_SEC:.3f} d under J2 + drag:\n"
-        f"  altitude {a - R_EARTH:9.2f} km (target {GPS_A - R_EARTH:.0f})\n"
+        f"  altitude {a - axis_offset - R_EARTH:9.2f} km mean "
+        f"(target {GPS_A - R_EARTH:.0f})\n"
         f"  e        {e:.6f}\n"
         f"  i        {np.rad2deg(inc):8.4f} deg (target {np.rad2deg(GPS_I):.3f})\n"
         f"  RAAN err {np.rad2deg(wrap_to_pi(node - raan_f)):+8.4f} deg\n"

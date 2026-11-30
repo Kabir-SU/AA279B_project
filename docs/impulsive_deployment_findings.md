@@ -262,7 +262,11 @@ Notes on three of these:
 
 ---
 
-## 5. End-to-end result **[M]**
+## 5. End-to-end result, equatorial parking **[M]** — *superseded, see §6.6*
+
+> **Superseded.** This is the equatorial-parking run. The realistic inclined
+> result and its Pareto front are in §6.6.
+
 
 `python -m scenarios.gps_impulsive --mode full --deadline 5` — 24 satellites,
 Hohmann, phasing allowed, J2 + drag throughout, 8.8 s runtime.
@@ -439,6 +443,51 @@ Four things this run establishes:
   already removes in the equatorial scenario (to 0.02 km and 0.001°). Applying
   it here is mechanical and is the immediate next step.
 
+### 6.6 The Pareto front **[M]**
+
+`python -m scenarios.impulsive_pareto`. One launch, 24 satellites, 300 km /
+28.5° parking, 1630 kg wet, Isp 320 s. Each plane independently takes the
+cheaper of a direct transfer and Apa's drift maneuver, priced complete with the
+slot phasing its arrival time forces.
+
+| Deadline | Total Δv | Per sat | Last arrival | Propellant | Dry mass | Planes |
+|---|---|---|---|---|---|---|
+| 1 d | 149.85 km/s | 6244 m/s | 0.12 d | 1487 kg | 143 kg | `......` |
+| 5 d | 128.59 km/s | 5358 m/s | 0.12 d | 1422 kg | 208 kg | `......` |
+| 10 d | 125.37 km/s | 5224 m/s | 8.20 d | 1417 kg | 213 kg | `.....D` |
+| 20 d | 116.86 km/s | 4869 m/s | 16.93 d | 1415 kg | 215 kg | `....DD` |
+| 25 d | 110.98 km/s | 4624 m/s | 24.36 d | 1380 kg | 250 kg | `...DDD` |
+| 35 d | 101.44 km/s | 4227 m/s | 33.76 d | 1272 kg | 358 kg | `..DDDD` |
+| 45 d | 97.29 km/s | 4054 m/s | 42.17 d | 1212 kg | 418 kg | `.DDDDD` |
+| 60 d | **96.43 km/s** | 4018 m/s | 42.17 d | 1181 kg | **449 kg** | `.DDDDD` |
+
+`.` = direct transfer, `D` = drift maneuver, planes 0 through 5.
+
+Reading the front:
+
+- **Deployment time buys delivered mass.** Dry mass per satellite rises from
+  143 kg to 449 kg — a factor of 3.1 — as the deadline relaxes from 1 to 60
+  days. Total Δv falls 36%.
+- **Planes convert one at a time.** As the deadline relaxes each plane
+  independently crosses over from direct to drift, in order of how much RAAN it
+  needs. The deployment time is set by whichever plane converts last.
+- **Plane 0 never drifts.** Already aligned at ΔΩ = 0, its direct transfer
+  costs 3986 m/s in hours; drifting would take a full 360° of relative
+  precession to save nothing (§6.4).
+- **Plane 1 is the critical path.** Needing 300° of *retrograde* relative
+  drift, it fixes the 42.17 d floor on the fully-drifted deployment, even
+  though its RAAN offset is only 60°.
+- **Pricing phasing inside the plane decision matters.** Choosing each plane on
+  transfer Δv alone made the front non-monotonic (102.17 km/s at 40 days
+  against 101.44 at 35), because a later arrival leaves less of the deadline
+  for phasing and phasing cost rises steeply as drift time shrinks.
+
+Costs here come from the planner. `scenarios.gps_impulsive_drift` validates a
+representative plane against the full J2 + drag propagator (§6.5); evaluating
+every point of the sweep by propagation would cost hours without changing the
+conclusion, and Apa likewise builds cost arrays analytically and validates
+separately.
+
 ---
 
 ## Reading to add
@@ -475,11 +524,13 @@ reference across this literature and the codebase.
    osculating elements at a specified argument of latitude. The current
    `axis_offset` is a single calibrated scalar and assumes the offset is
    constant around the orbit. §4.
-4. **Wire `calibrate_transfer` into `gps_impulsive_drift.py`** to remove the
-   81.7 km altitude and 0.095 deg RAAN errors in §6.5, as it already does in
-   the equatorial scenario.
-5. **Damp or account for the drift-orbit eccentricity** (§6.5) so the
-   station-keeping budget matches the analytic drag compensation.
+4. ~~Wire `calibrate_transfer` into `gps_impulsive_drift.py`.~~ **Done.** Mean
+   altitude error 81.7 km -> 0.30 km, inclination 54.9996 deg, RAAN +0.0189 deg,
+   inside the 0.05 deg tolerance.
+5. **Drift-orbit eccentricity accepted, not fixed** (§6.5). Flown
+   station-keeping is ~5x the analytic drag compensation because drag acts at a
+   perigee ~8 km below the mean altitude. Small in absolute terms (13.7 m/s on
+   4007) but it scales with drift duration.
 6. **Launch-count trade.** Compare one 24-satellite launch against 2, 4 or 6
    smaller launches, where extra launches buy RAAN for free through launch
    timing. Needs a launch-cost model on top of the delta-v model: if a
@@ -492,6 +543,10 @@ reference across this literature and the codebase.
    per-pair costs are nearly identical, so the `linear_sum_assignment` in
    `plan_constellation` has little to choose between. It will matter with a
    realistic injection dispersion.
-9. **Extend the drift architecture to all 24 satellites.** §6.5 validates one
-   plane; the per-satellite drift-altitude freedom and the slot phasing still
-   need to be run together, with `min(direct, drift)` per plane (§6.4).
+9. **Propagator-validate more than one plane.** §6.6 is planner-level; §6.5
+   validates plane 3 only. A direct-transfer plane and a short-drift plane
+   should be flown too before the front is quoted as verified end to end.
+10. **Compare against low thrust.** §6.6 is the curve to lay over the
+   low-thrust branch. That branch is not ready: its run still ends at e = 0.15,
+   i = 50.7 deg and 141 deg of phase error from open-loop Edelbaum steering
+   that cannot recover from eclipse-driven eccentricity growth.

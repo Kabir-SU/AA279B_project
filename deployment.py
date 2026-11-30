@@ -68,13 +68,13 @@ def walker_slots(
     ]
 
 
-def phasing_semimajor_axis(
-    a_target: float, inc: float, drift_rate: float, mu: float = MU_EARTH
-) -> float:
+def phasing_semimajor_axis(a_target: float, inc: float, drift_rate: float) -> float:
     """Semimajor axis whose secular latitude rate exceeds the target's by drift_rate.
 
     Solved numerically rather than from the Keplerian period alone so the J2
-    contribution to the along-track rate is consistent with the target's.
+    contribution to the along-track rate is consistent with the target's. Takes
+    no gravitational parameter: astro.latitude_rate is Earth-specific, so one
+    passed here would be silently ignored.
     """
     target_rate = latitude_rate(a_target, inc)
 
@@ -133,7 +133,7 @@ def plan_phasing(
         raise ValueError("Phasing needs at least one revolution.")
     rate = latitude_rate(a_target, inc)
     duration = revolutions * 2.0 * np.pi / rate
-    a_phase = phasing_semimajor_axis(a_target, inc, delta_u / duration, mu)
+    a_phase = phasing_semimajor_axis(a_target, inc, delta_u / duration)
     commanded = a_phase + axis_offset
     speed_target = np.sqrt(mu / a_target)
     speed_phase = np.sqrt(mu * (2.0 / a_target - 1.0 / commanded))
@@ -381,6 +381,7 @@ def calibrate_transfer(
     inc_target: float,
     *,
     mass: float,
+    inc_start: float = 0.0,
     area: float,
     cd: float = 2.2,
     isp: float = 320.0,
@@ -411,8 +412,12 @@ def calibrate_transfer(
 
     targets = list(transfer.radii[1:])
     durations = list(transfer.durations(mu))
+    # Probe departs from the ascending node of a circular orbit at inc_start,
+    # so its node is zero and the measured biases are relative to departure.
     position = np.array([r_start, 0.0, 0.0])
-    velocity = np.array([0.0, np.sqrt(mu / r_start), 0.0])
+    velocity = np.sqrt(mu / r_start) * np.array(
+        [0.0, np.cos(inc_start), np.sin(inc_start)]
+    )
 
     for _ in range(iterations):
         trial = replace(
