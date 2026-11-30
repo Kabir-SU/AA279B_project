@@ -466,3 +466,56 @@ def algorithm_2(
             },
         )
     return Delta_V, ToF
+
+
+def optimize_drift_orbit(
+    t_i,
+    a_i,
+    a_f,
+    i_i,
+    i_f,
+    Omega_i,
+    m_i,
+    I_sp,
+    T_max,
+    rho_0,
+    H_0,
+    C_D,
+    S,
+    N,
+    Omega_c_i,
+    w_ecl,
+    tof_max,
+    a_D_bounds,
+    i_D_bounds,
+    mu=MU_EARTH,
+    R_e=R_EARTH,
+    samples=(25, 15),
+):
+    """Apa et al.'s Problem 2 for the low-thrust case: the drift orbit choice.
+
+        min_{a_D, i_D} Delta_V   s.t.  a_D,min <= a_D <= a_D,max
+                                       i_D,min <= i_D <= i_D,max
+                                       ToF <= ToF_max
+
+    Apa solves this with fmincon's interior-point method; a grid scan is used
+    here because the drift time carries a modulo in the RAAN gap, so the cost
+    surface is discontinuous wherever the required wait rolls over a full
+    revolution of relative precession, and a local method started on the wrong
+    side of that cliff converges to the wrong branch.
+
+    Returns (a_D, i_D, Delta_V, ToF), with Delta_V infinite when no drift orbit
+    inside the bounds meets the time cap.
+    """
+    best = (np.nan, np.nan, np.inf, np.inf)
+    for a_D in np.linspace(a_D_bounds[0], a_D_bounds[1], samples[0]):
+        for i_D in np.linspace(i_D_bounds[0], i_D_bounds[1], samples[1]):
+            delta_v, tof = algorithm_2(
+                t_i, a_i, a_f, i_i, i_f, Omega_i, m_i, I_sp, T_max,
+                rho_0, H_0, C_D, S, N, Omega_c_i, a_D, i_D, w_ecl, mu, R_e,
+            )
+            if not np.isfinite(delta_v) or tof <= 0 or tof > tof_max:
+                continue
+            if delta_v < best[2]:
+                best = (float(a_D), float(i_D), float(delta_v), float(tof))
+    return best
