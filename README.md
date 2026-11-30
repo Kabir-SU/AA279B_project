@@ -51,6 +51,42 @@ summary(times, states, sats, name="my_run")
 Continuous throttle (optimizer can restruct like `[0, 0.25, 0.5, 0.75, 1]` when needed).
 Thrust is off unless a satellite has a `thrust_command` callback (piecewise basically).
 
+## Impulsive deployment
+
+`maneuver.py` and `deployment.py` plan optimal impulsive deployment from a shared
+parking orbit into a Walker shell. `scenarios/gps_impulsive.py` runs it:
+
+```bash
+python -m scenarios.gps_impulsive --mode full --deadline 5      # 24 satellites
+python -m scenarios.gps_impulsive --transfer bielliptic --deadline 8
+python -m scenarios.gps_impulsive --wait-only                   # no phasing
+```
+
+Two facts drive the design. From an **equatorial** parking orbit a departure burn
+puts the line of nodes through the burn point, so RAAN costs no propellant and the
+wait for it never exceeds one parking revolution. The slot phase is not free the
+same way: an apsis-to-apsis transfer arrives a whole number of half revolutions
+after departure, so matching RAAN and slot phase at one epoch is two conditions on
+one unknown. They close only at a beat between the parking repeat (5407 s) and the
+slot period (43121 s), which takes months — longer than a 300 km parking orbit
+survives. A small phasing maneuver at the target removes the residual instead, and
+costs well under 1% of the transfer.
+
+Plans come from secular J2 geometry and are then calibrated against the propagator,
+because patched two-body geometry does not fly as planned:
+
+| Correction | Size | Error it removes if skipped |
+|---|---|---|
+| Apsis aim bias (J2 lowers the transfer apogee) | +86 km | 86 km in `a`, growing to 16° of phase over a 4.5 day drift |
+| Transfer node regression | +0.093° | 0.36° RAAN |
+| Argument-of-latitude advance | +0.026° | 0.2° phase |
+| Osculating minus mean semimajor axis | +1.67 km | 0.068°/day slot drift; phasing delivers 43% of its sizing |
+
+`Burn` accepts a callable so a burn can target the state it actually executes
+from (`target_apsis`, `target_axis`, `target_circular`) rather than apply a stale
+vector. With all of it in place the full 24-satellite deployment lands every
+satellite inside 0.07° RAAN and 0.19° phase in 4.97 days.
+
 ## Adding a scenario
 
 Copy `scenarios/walker_leo.py` and adjust the constellation / horizon / perturbations:
@@ -89,6 +125,8 @@ Then: `python -m scenarios.my_scenario`.
 | `astro.py` | Classical ↔ Cartesian element conversions, Kepler solver, PQW rotations |
 | `dynamics.py` | Vectorized accelerations: central body + J2 + drag |
 | `sim.py` | `Satellite`, `walker()`, `Simulator.propagate()` |
+| `maneuver.py` | Impulsive burns, targeted burn commands, Hohmann/bielliptic plane-split transfers |
+| `deployment.py` | Walker slots, departure/phasing optimization, transfer calibration, slot assignment |
 | `plots.py` | `plot_trajectories_3d`, `plot_elements`, `plot_altitude`, `plot_ground_tracks`, `summary()` |
 | `example.py` | Verification suite |
 | `scenarios/` | One script per scenario; outputs land in `scenarios/plots/` |
@@ -101,6 +139,14 @@ Then: `python -m scenarios.my_scenario`.
 - **Drag**: `a = -½ρ(C_dA/m)|v_rel|v_rel` with `v_rel = v − ω_⊕ × r` (toggle via `earth_rotation=False`).
 - **Walker**: standard T/P/F — RAAN spacing 360°/P, in-plane spacing 360°/(T/P), inter-plane phase F·360°/T.
 
+## Notes
+- Impulsive deployment
+- Impulsive deployment with noise
+- Low-thrust Orbit Change
+- Low-thrust Orbit Change with noise
+- Comparison
+
 ## Out of scope (deferred)
 
 SRP, third-body (Moon/Sun), tesseral harmonics beyond J2, NRLMSISE-00 atmosphere, low-thrust actuation, variational / sensitivity propagation.
+

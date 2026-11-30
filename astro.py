@@ -16,6 +16,33 @@ def wrap_to_pi(angle):
     return (angle + np.pi) % (2.0 * np.pi) - np.pi
 
 
+def secular_rates(a, e, inc):
+    """First-order secular J2 rates (dRAAN/dt, d(arg peri)/dt, dM/dt) in rad/s.
+
+    The mean-anomaly rate includes the Keplerian mean motion. For a circular
+    orbit the argument of periapsis is undefined and only the sum of the last
+    two rates is meaningful, as the argument-of-latitude rate.
+    """
+    n = np.sqrt(MU_EARTH / a**3)
+    k = 0.75 * J2 * n * (R_EARTH / (a * (1 - e * e))) ** 2
+    cos_i = np.cos(inc)
+    return (
+        -2 * k * cos_i,
+        k * (5 * cos_i**2 - 1),
+        n + k * np.sqrt(1 - e * e) * (3 * cos_i**2 - 1),
+    )
+
+
+def latitude_rate(a, inc):
+    """Secular rate of the argument of latitude for a circular orbit [rad/s].
+
+    This is the along-track rate a slot in a circular constellation moves at,
+    measured from its own ascending node.
+    """
+    _, omega_rate, mean_rate = secular_rates(a, 0.0, inc)
+    return omega_rate + mean_rate
+
+
 def j2_reference(elements, times, epoch=0.0):
     """Sample a target orbit using first-order secular J2 rates: shape (6, M).
 
@@ -26,11 +53,7 @@ def j2_reference(elements, times, epoch=0.0):
     """
 
     a, e, inc, node, omega, mean = elements
-    n = np.sqrt(MU_EARTH / a**3)
-    k = 0.75 * J2 * n * (R_EARTH / (a * (1 - e * e))) ** 2
-    node_rate = -2 * k * np.cos(inc)
-    omega_rate = k * (5 * np.cos(inc) ** 2 - 1)
-    mean_rate = n + k * np.sqrt(1 - e * e) * (3 * np.cos(inc) ** 2 - 1)
+    node_rate, omega_rate, mean_rate = secular_rates(a, e, inc)
     if e < 1e-10:
         mean += omega
         omega = 0.0
