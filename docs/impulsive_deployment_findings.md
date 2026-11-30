@@ -57,7 +57,15 @@ codebase, not a departure from either.
 
 ## 2. Deployment architecture
 
-### 2.1 RAAN is free from an equatorial parking orbit **[M]**
+### 2.1 RAAN is free from an equatorial parking orbit **[M]** — *superseded, see §6*
+
+> **Superseded.** This section is correct but rests on an equatorial parking
+> orbit, which is impractical: Cape Canaveral's latitude fixes the minimum
+> direct-launch inclination at 28.5°, and reaching i = 0 from there would cost
+> about 3.8 km/s by itself. §6 redoes the architecture at 28.5° and finds the
+> realistic case is **cheaper**, not more expensive. Kept here because it
+> explains *why* the equatorial case is degenerate.
+
 
 A burn on the equator places the line of nodes through the burn point, so the
 RAAN of the resulting orbit equals the inertial longitude at which the departure
@@ -275,6 +283,118 @@ after deployment: phase −0.0065°, RAAN +0.0024°.
 **Headline for the comparison with low thrust:** impulsive constellation
 deployment costs essentially the bare transfer. RAAN is free, and slot phasing
 adds under 0.2% even at a 5-day deadline.
+
+---
+
+## 6. Inclined parking and the drift architecture
+
+Supersedes §2.1 and the §5 headline. Parking orbit is now 300 km at **28.5°**
+(Cape Canaveral, no launcher plane change), one launch carrying all 24
+satellites, wet mass 1630 kg (GPS IIF class).
+
+### 6.1 Why the equatorial result was degenerate **[M]**
+
+From the spherical law of cosines (`astro.plane_angle`),
+
+$\cos\theta = \cos i_p \cos i_f + \sin i_p \sin i_f \cos \Delta\Omega$
+
+With $i_p = 0$ the $\Delta\Omega$ term vanishes and $\theta = i_f$ for every
+target plane. An equatorial orbit has no line of nodes, so all six planes are
+equidistant — that degeneracy *is* the "RAAN is free" result. For any other
+parking inclination $\theta$ runs from $|i_f - i_p|$ to $i_f + i_p$.
+
+| Parking | θ range (ΔΩ = 0 → 180°) | Δv range | Spread |
+|---|---|---|---|
+| 0° | 55° → 55° | 5139 m/s flat | 0 |
+| 28.5° | 26.5° → 83.5° | 3986 → 6319 m/s | 2333 m/s |
+| 55° | 0° → 110° | 3460 → 7247 m/s | 3787 m/s |
+
+Equatorial is not *best*, it is *uniform*. At ΔΩ = 0 from Cape the transfer
+costs **3986 m/s, cheaper than equatorial's 5139 m/s**.
+
+### 6.2 Transfers must be made on the relative node **[M]**
+
+With $i_p \neq 0$ the parking plane is fixed and RAAN cannot be chosen by
+timing within an orbit. A burn can only rotate one plane into another where the
+spacecraft lies in both — on the intersection line
+$\hat\ell = \hat n_p \times \hat n_f$ (`astro.relative_node`). Both burns of a
+two-impulse transfer fall on that line, at $+\hat\ell$ and $-\hat\ell$, which is
+the direct generalization of the equatorial line-of-nodes case.
+
+Verified in two-body against the propagator over four parking/target RAAN
+combinations: **inclination error 0.00000°, RAAN error 0.00000°**, e ~ 1e-16,
+arrival argument of latitude matching $u_f + 180°$ exactly.
+`maneuver.target_plane` performs the exact plane-targeting insertion and refuses
+to execute off the intersection line, where no burn could reach the target plane
+at any cost.
+
+### 6.3 Impulsive mirror of Apa's Algorithms 1 and 2 **[P]** + **[M]**
+
+`impulsive_planner.py` mirrors `planner.py` function for function. The
+three-phase thrust–drift–thrust decomposition, the RAAN-matching drift time, the
+drift drag compensation, and the drift-orbit optimization are **Apa's**; only the
+powered arc is swapped, patched-conic impulsive in place of averaged Edelbaum.
+Holding the architecture fixed is what makes the comparison attributable to the
+propulsion model rather than to two unrelated mission designs.
+
+`optimize_drift_orbit` implements **Apa's Problem 2** verbatim:
+
+$\min_{a_D,\, i_D} \Delta V \quad\text{s.t.}\quad a_{D,\min} \le a_D \le a_{D,\max},\;\; i_{D,\min} \le i_D \le i_{D,\max},\;\; \mathrm{ToF} \le \mathrm{ToF}_{\max}$
+
+Sweeping $\mathrm{ToF}_{\max}$ traces the Pareto front, so the trade curve is the
+paper's own constraint rather than an invention of this branch.
+
+Result, per target plane (one launch, $i_p = 28.5°$, bounds
+$a_D \in [300, 2500]$ km altitude, $i_D \in [20°, 60°]$):
+
+| Plane | ΔΩ | a_D alt | i_D | Δv (drift) | ToF | Δv (direct) |
+|---|---|---|---|---|---|---|
+| p0 | 0° | 376 km | 28.42° | 4009.5 | 50.6 d | 3985.9 |
+| p1 | 60° | 376 km | 28.42° | 4008.7 | 42.2 d | 4739.2 |
+| p2 | 120° | 376 km | 28.42° | 4007.8 | 33.8 d | 5858.8 |
+| p3 | 180° | 376 km | 28.42° | 4006.9 | 25.4 d | 6319.0 |
+| p4 | 240° | 376 km | 28.42° | 4006.1 | 16.9 d | 5858.8 |
+| p5 | 300° | 300 km | 28.42° | 4002.7 | 8.2 d | 4739.2 |
+
+**24-satellite total: 96.17 km/s over 50.6 days, against 126.00 km/s in hours
+for direct transfers — the drift architecture saves 23.7%.**
+
+Two sub-results:
+
+- **The 2-D search validates the inclination choice rather than assuming it.**
+  Every plane selects $i_D \approx 28.42°$, the parking inclination: nodal drift
+  scales with $\cos i$, so staying low drifts fastest *and* costs nothing. Doing
+  the full Apa two-parameter optimization proves this instead of asserting it.
+- **$a_D \approx 376$ km, not 300 km.** Raising slightly cuts drag
+  exponentially while barely slowing the drift. This optimum only exists because
+  Apa's drift-phase drag compensation is carried in the cost.
+- **Δv is nearly constant at ~4007 m/s across all six planes.** Once drift
+  supplies the alignment, every transfer is the same 26.5° plane change, and
+  RAAN becomes a pure time cost.
+
+### 6.4 Artifact inherited from Apa Algorithm 2, step 4 **[M]**
+
+Step 4 selects the RAAN wrap in the direction of relative precession:
+
+```python
+Delta_t_2 = (gap % 2pi)/rate if rate > 0 else -((-gap) % 2pi)/rate
+```
+
+The modulo cannot represent "already aligned". When $\Delta\Omega \approx 0$ the
+gap is near zero, the wrap returns a *full* $2\pi$ of relative precession, and
+the planner drifts an entire revolution to achieve nothing. Plane 0 above shows
+it: **50.6 days of drift to save nothing**, when departing immediately costs
+3986 m/s in 0.2 days.
+
+`planner.py:algorithm_2` carries the identical convention, so the **low-thrust
+branch has this too** and its drift times should be re-checked wherever a target
+plane starts nearly aligned.
+
+Resolution adopted: `impulsive_planner.algorithm_2` is left **faithful to the
+paper**, so it stays diffable against `planner.py`, and the caller takes
+`min(direct, drift)` per plane. That alone drops deployment from **50.6 to 42.2
+days at the same total Δv**, because plane 0 departs immediately and plane 1
+(needing 300° of retrograde drift) becomes the critical path.
 
 ---
 

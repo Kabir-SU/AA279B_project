@@ -16,6 +16,62 @@ def wrap_to_pi(angle):
     return (angle + np.pi) % (2.0 * np.pi) - np.pi
 
 
+def orbit_normal(inc, raan):
+    """Unit angular-momentum direction of the orbit plane (inc, raan)."""
+    return np.array(
+        [np.sin(inc) * np.sin(raan), -np.sin(inc) * np.cos(raan), np.cos(inc)]
+    )
+
+
+def node_vector(raan):
+    """Unit vector toward the ascending node of a plane with this RAAN."""
+    return np.array([np.cos(raan), np.sin(raan), 0.0])
+
+
+def plane_angle(inc_a, inc_b, delta_raan):
+    """Dihedral angle between two orbit planes, from the spherical law of cosines.
+
+    This is the inclination change a single burn must supply to move between
+    them. It collapses to inc_b when inc_a is zero: an equatorial orbit has no
+    line of nodes, so every target plane is the same angle away and the RAAN
+    difference costs nothing. For any other parking inclination the angle runs
+    from |inc_b - inc_a| at delta_raan = 0 to inc_a + inc_b at delta_raan = pi,
+    which is what makes RAAN expensive off the equator.
+    """
+    return np.arccos(
+        np.clip(
+            np.cos(inc_a) * np.cos(inc_b)
+            + np.sin(inc_a) * np.sin(inc_b) * np.cos(delta_raan),
+            -1.0,
+            1.0,
+        )
+    )
+
+
+def relative_node(inc_a, raan_a, inc_b, raan_b):
+    """Unit vector along the intersection of two orbit planes.
+
+    A burn here, and only here, can rotate one plane into the other, because
+    the position lies in both. The antipode -1 times this vector is the second
+    crossing. Returns a zero vector for coplanar orbits, where the
+    intersection is undefined.
+    """
+    line = np.cross(orbit_normal(inc_a, raan_a), orbit_normal(inc_b, raan_b))
+    norm = np.linalg.norm(line)
+    return line if norm < 1e-12 else line / norm
+
+
+def argument_of_latitude(direction, inc, raan):
+    """Argument of latitude of a direction within the plane (inc, raan) [rad].
+
+    Measured from the ascending node in the direction of motion. The direction
+    is assumed to lie in the plane; any out-of-plane part is ignored.
+    """
+    node = node_vector(raan)
+    ahead = np.cross(orbit_normal(inc, raan), node)
+    return wrap_to_2pi(np.arctan2(direction @ ahead, direction @ node))
+
+
 def secular_rates(a, e, inc):
     """First-order secular J2 rates (dRAAN/dt, d(arg peri)/dt, dM/dt) in rad/s.
 

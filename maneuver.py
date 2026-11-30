@@ -20,7 +20,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
-from astro import wrap_to_pi
+from astro import orbit_normal, wrap_to_pi
 from constants import G0, MU_EARTH
 from scipy.optimize import minimize_scalar
 
@@ -138,6 +138,46 @@ def target_axis(
         return _visviva(radius, a, mu) * basis[1] - v
 
     return command
+
+
+def target_plane(
+    inc: float, raan: float, mu: float = MU_EARTH, tolerance: float = 1e-6
+) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
+    """Burn command circularizing into the specific plane (inc, raan).
+
+    Unlike target_circular(), which fixes only the inclination and leaves the
+    node whereever the geometry puts it, this targets one plane outright. That
+    is what a transfer between two inclined orbits needs, and it is only
+    possible where the spacecraft already lies in the target plane -- on the
+    line where the two planes intersect. Burning anywhere else cannot produce
+    the target plane at any cost, so an out-of-plane position is an error
+    rather than something to approximate.
+    """
+
+    def command(r: np.ndarray, v: np.ndarray) -> np.ndarray:
+        radius = float(np.linalg.norm(r))
+        normal = orbit_normal(inc, raan)
+        out_of_plane = float(r @ normal) / radius
+        if abs(out_of_plane) > tolerance:
+            raise ValueError(
+                f"Position is {np.rad2deg(np.arcsin(abs(out_of_plane))):.4f} deg out "
+                f"of the target plane; a plane change must be made on the line where "
+                f"the planes intersect."
+            )
+        return np.sqrt(mu / radius) * np.cross(normal, r / radius) - v
+
+    return command
+
+
+def plane_change_sign(r: np.ndarray, v: np.ndarray, normal_target: np.ndarray) -> int:
+    """Normal-component sign that rotates the orbit plane toward normal_target.
+
+    target_apsis() turns the orbit normal from N toward -sign*T, so the sign
+    that closes on the target is the one opposing the target normal's
+    transverse component.
+    """
+    transverse = rtn_basis(r, v)[1]
+    return -1 if float(normal_target @ transverse) > 0 else 1
 
 
 def target_circular(
