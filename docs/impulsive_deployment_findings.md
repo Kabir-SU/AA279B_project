@@ -396,6 +396,49 @@ paper**, so it stays diffable against `planner.py`, and the caller takes
 days at the same total Δv**, because plane 0 departs immediately and plane 1
 (needing 300° of retrograde drift) becomes the critical path.
 
+### 6.5 Propagator validation of the drift architecture **[M]**
+
+`python -m scenarios.gps_impulsive_drift --plane 3` (ΔΩ = 180°, the worst
+plane), flown under J2 + drag with explicit station-keeping during the drift.
+
+| Quantity | Planned | Flown |
+|---|---|---|
+| Departure epoch | 25.347 d | **25.335 d** |
+| Drift orbit altitude | 375.9 km | 375.9 km held |
+| Drift orbit inclination | 28.42° | 28.499° |
+| Raise to drift orbit | 43.7 m/s (analytic) | **43.6 m/s** |
+| Drift drag compensation | **2.6 m/s** (Apa step 6–7) | **13.7 m/s** |
+| Final inclination | 55° | 54.9981° |
+| Final RAAN error | 0 | +0.095° |
+| Final altitude | 20200 km | 20118 km |
+
+Four things this run establishes:
+
+- **The drift phase is predictable.** Departure lands within 0.012 days of the
+  plan over a 25-day drift, and the station-kept orbit holds its altitude, so
+  the RAAN-matching drift time transfers from the secular model to the
+  propagator essentially intact.
+- **Apa's analytic drag compensation underestimates flown station-keeping by
+  about 5×** (2.6 against 13.7 m/s). The gap is *not* a flaw in the formula,
+  which correctly gives the instantaneous drag deceleration: the flown orbit
+  carries e ≈ 1.7e-3 left over from the raise, so drag acts at a perigee some
+  8 km below the mean altitude, and the finite station-keeping cadence lets
+  the orbit sag between burns. Worth either damping the eccentricity or
+  accounting for it before quoting a drift budget. It is a small absolute
+  number here (13.7 m/s on a 4007 m/s total) but scales with drift duration.
+- **Station-keeping must be tangential.** An earlier implementation restored
+  the semimajor axis with `target_axis`, which also zeroes radial velocity and
+  so re-circularizes the orbit at every burn. That cost 83.5 m/s instead of
+  13.7 — more than 30× the drag it was compensating — purely as an artifact of
+  the burn choice. `maneuver.target_energy` adds energy along the velocity
+  instead. A reminder that a station-keeping budget can be dominated by how
+  the burn is specified rather than by the perturbation.
+- **The calibration is not yet wired into this scenario.** The 81.7 km altitude
+  deficit and the +0.095° RAAN error are precisely the J2 apogee droop and
+  transfer nodal regression of §4, which `deployment.calibrate_transfer`
+  already removes in the equatorial scenario (to 0.02 km and 0.001°). Applying
+  it here is mechanical and is the immediate next step.
+
 ---
 
 ## Reading to add
@@ -432,15 +475,23 @@ reference across this literature and the codebase.
    osculating elements at a specified argument of latitude. The current
    `axis_offset` is a single calibrated scalar and assumes the offset is
    constant around the orbit. §4.
-4. **No deadline-sweep script in the repo.** The Pareto (2 d → +52 m/s,
+4. **Wire `calibrate_transfer` into `gps_impulsive_drift.py`** to remove the
+   81.7 km altitude and 0.095 deg RAAN errors in §6.5, as it already does in
+   the equatorial scenario.
+5. **Damp or account for the drift-orbit eccentricity** (§6.5) so the
+   station-keeping budget matches the analytic drag compensation.
+6. **Launch-count trade.** Compare one 24-satellite launch against 2, 4 or 6
+   smaller launches, where extra launches buy RAAN for free through launch
+   timing. Needs a launch-cost model on top of the delta-v model: if a
+   6-satellite launch costs less than a quarter of a 24-satellite launch,
+   fewer-but-more launches may win outright.
+7. **No deadline-sweep script in the repo.** The Pareto (2 d → +52 m/s,
    10 d → +0.3 m/s) exists only in ad-hoc runs. This is the natural artifact for
    comparing against low thrust.
-5. **Assignment is underexercised.** With satellites evenly spread in parking,
+8. **Assignment is underexercised.** With satellites evenly spread in parking,
    per-pair costs are nearly identical, so the `linear_sum_assignment` in
    `plan_constellation` has little to choose between. It will matter with a
    realistic injection dispersion.
-6. **Launch geometry is idealized.** An equatorial parking orbit is what makes
-   RAAN free; a real launch site gives a fixed non-zero inclination and this
-   advantage largely disappears. Quantifying that loss is the most important
-   sensitivity study not yet run, and it is what makes the comparison with the
-   low-thrust drift architecture (§2.5) fair.
+9. **Extend the drift architecture to all 24 satellites.** §6.5 validates one
+   plane; the per-satellite drift-altitude freedom and the slot phasing still
+   need to be run together, with `min(direct, drift)` per plane (§6.4).

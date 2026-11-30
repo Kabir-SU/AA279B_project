@@ -23,7 +23,13 @@ parking orbit in particular is neglected here and is not negligible at 300 km.
 from dataclasses import dataclass, field, replace
 
 import numpy as np
-from astro import cart_to_coe, latitude_rate, secular_rates, wrap_to_pi
+from astro import (
+    cart_to_coe,
+    latitude_rate,
+    orbit_normal,
+    secular_rates,
+    wrap_to_pi,
+)
 from constants import MU_EARTH
 from maneuver import Burn, Transfer, propellant_for, target_axis, transfer_burns
 from scipy.optimize import brentq, linear_sum_assignment
@@ -526,6 +532,42 @@ def required_longitude(
     node_rate, _, _ = secular_rates(a_target, 0.0, inc_target)
     arrival = plan.departure + plan.transfer.tof
     return float(plan.slot.node + node_rate * arrival - node_bias)
+
+
+def plane_crossing(
+    times: np.ndarray,
+    states: np.ndarray,
+    inc_target: float,
+    raan_target: float,
+    node_rate: float,
+    near: float,
+) -> float:
+    """Epoch nearest `near` at which the spacecraft crosses the target plane.
+
+    A plane change is only possible where the spacecraft already lies in the
+    target plane, so this is the inclined-parking generalization of
+    longitude_crossing(): instead of hunting an equatorial longitude it finds a
+    zero of r . n_target, which happens twice per revolution. The target plane
+    itself precesses, so its normal is evaluated at each sample rather than
+    fixed.
+
+    `states` is (N_STATES, M) for one spacecraft. Crossings are bracketed on
+    the sample grid and interpolated linearly, which is accurate as long as the
+    sampling resolves each revolution well.
+    """
+    times = np.asarray(times, dtype=float)
+    offsets = np.empty(times.size)
+    for k, t in enumerate(times):
+        normal = orbit_normal(inc_target, raan_target + node_rate * t)
+        offsets[k] = states[:3, k] @ normal
+    signs = np.signbit(offsets)
+    brackets = np.flatnonzero(signs[1:] != signs[:-1])
+    if brackets.size == 0:
+        raise ValueError("The ephemeris never crosses the target plane.")
+    span = offsets[brackets + 1] - offsets[brackets]
+    weight = np.where(span == 0.0, 0.0, -offsets[brackets] / span)
+    crossings = times[brackets] + weight * (times[brackets + 1] - times[brackets])
+    return float(crossings[np.argmin(np.abs(crossings - near))])
 
 
 def longitude_crossing(

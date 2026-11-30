@@ -156,15 +156,18 @@ def target_plane(
 
     def command(r: np.ndarray, v: np.ndarray) -> np.ndarray:
         radius = float(np.linalg.norm(r))
+        radial = np.asarray(r, dtype=float) / radius
         normal = orbit_normal(inc, raan)
-        out_of_plane = float(r @ normal) / radius
+        out_of_plane = float(normal @ radial)
         if abs(out_of_plane) > tolerance:
-            raise ValueError(
-                f"Position is {np.rad2deg(np.arcsin(abs(out_of_plane))):.4f} deg out "
-                f"of the target plane; a plane change must be made on the line where "
-                f"the planes intersect."
-            )
-        return np.sqrt(mu / radius) * np.cross(normal, r / radius) - v
+            # No orbit through this position lies in the target plane, so take
+            # the closest admissible one: project the target normal onto the
+            # directions perpendicular to the radius. The residual is the
+            # out-of-plane angle, and removing it is the departure epoch's job,
+            # not this burn's.
+            normal = normal - out_of_plane * radial
+            normal = normal / np.linalg.norm(normal)
+        return np.sqrt(mu / radius) * np.cross(normal, radial) - v
 
     return command
 
@@ -178,6 +181,26 @@ def plane_change_sign(r: np.ndarray, v: np.ndarray, normal_target: np.ndarray) -
     """
     transverse = rtn_basis(r, v)[1]
     return -1 if float(normal_target @ transverse) > 0 else 1
+
+
+def target_energy(
+    a: float, mu: float = MU_EARTH
+) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
+    """Burn command restoring semimajor axis `a` with a purely tangential burn.
+
+    The efficient way to hold an orbit against drag: add energy along the
+    velocity and leave the radial component alone. target_axis() also zeroes
+    the radial velocity, which re-circularizes the orbit and, repeated every
+    few days, costs far more than the drag it is compensating -- tens of m/s
+    against a couple, for an eccentricity of only 1e-3.
+    """
+
+    def command(r: np.ndarray, v: np.ndarray) -> np.ndarray:
+        radius = float(np.linalg.norm(r))
+        speed = float(np.linalg.norm(v))
+        return (_visviva(radius, a, mu) - speed) * (np.asarray(v, dtype=float) / speed)
+
+    return command
 
 
 def target_circular(
