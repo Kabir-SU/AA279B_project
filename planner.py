@@ -1,23 +1,72 @@
-import numpy as np
+"""Averaged low-thrust planning following Apa et al.'s Algorithms 1 and 2.
 
-from constants import R_EARTH, J2, MU_EARTH, G0
+Powered arcs use the extended Edelbaum formulation, not Cartesian shooting or
+feedback control. Scenario callbacks such as make_command() are implementation
+adapters that turn these profiles into ECI thrust commands; they are not
+textbook functions or part of the planner's optimality assumptions.
+"""
+
+import numpy as np
+from constants import G0, J2, MU_EARTH, R_EARTH
+
+
+def circularization_weight(state, direction, sun_direction):
+    """Throttle weight for eccentricity-reducing, perigee-raising thrust.
+
+    This is a heuristic execution refinement, not part of Apa's algorithms.
+    It preserves steering and never increases thrust above the nominal value.
+    Activation uses the sufficient condition rp*|sin(beta_sun)| >= R_E:
+    even the periapsis-radius circle in the current plane clears the shadow.
+    This guarantees illumination of the osculating ellipse, conservatively.
+    Rates below are the thrust contributions from Gauss/eccentricity-vector
+    dynamics for unit acceleration; gravity and drag are not differentiated.
+    """
+    r, v = state[:3], state[3:6]
+    radius = np.linalg.norm(r)
+    h = np.cross(r, v)
+    eccentricity_vector = ((v @ v - MU_EARTH / radius) * r - (r @ v) * v) / MU_EARTH
+    e = np.linalg.norm(eccentricity_vector)
+    a = 1 / (2 / radius - v @ v / MU_EARTH)
+    sun = np.asarray(sun_direction) / np.linalg.norm(sun_direction)
+    clearance = a * (1 - e) * abs(h @ sun) / np.linalg.norm(h) - R_EARTH
+    if a <= 0 or e >= 1 or clearance < 0:
+        return 1.0  # Keep the original planner command until fully illuminated.
+    if e < 1e-4:
+        return 1.0
+    direction = np.asarray(direction) / np.linalg.norm(direction)
+    e_vector_rate = (
+        2 * (v @ direction) * r - (r @ direction) * v - (r @ v) * direction
+    ) / MU_EARTH
+    e_rate = eccentricity_vector @ e_vector_rate / e
+    a_rate = 2 * a * a / MU_EARTH * (v @ direction)
+    perigee_rate = (1 - e) * a_rate - a * e_rate
+    weight = np.clip(-e_rate * np.linalg.norm(v) / 2, 0, 1) if perigee_rate > 0 else 0.0
+    # Fade out near circularity instead of switching abruptly at the tolerance.
+    strength = np.clip((e - 1e-4) / 1e-3, 0, 1) * np.clip(clearance / 100.0, 0, 1)
+    return float(1 - strength + strength * weight)
 
 
 def make_w_ecl(sun_vector_eci, R_e=R_EARTH):
-    """Orbit-averaged sunlit fraction; sun_vector_eci(t) supplies the Sun direction.
+    """Create Sumanth's circular-orbit, cylindrical-shadow sunlight model.
 
     Use the same ECI frame for the Sun and orbit, km for radii, radians for
     angles, and define the calendar epoch inside sun_vector_eci.
+    The returned callback w_ecl(t, a, i, Omega) gives 1 - eclipse_fraction:
+    1 means full sunlight. This averages availability over an orbit; it does
+    not locate instantaneous eclipse entry/exit or model penumbra.
 
     References
     ----------
-    Sumanth R M - Computation of Eclipse Time for Low-Earth Orbiting Small Satellites Satellites 
+    Sumanth R M, "Computation of Eclipse Time for Low-Earth Orbiting Small
+    Satellites," Eqs. (5), (7), (10)-(13).
     """
+
     def w_ecl(t, a, i, Omega):
         sun = np.asarray(sun_vector_eci(t), dtype=float)
         sun = sun / np.linalg.norm(sun)
-        normal = np.array([np.sin(i)*np.sin(Omega),
-                           -np.sin(i)*np.cos(Omega), np.cos(i)])
+        normal = np.array(
+            [np.sin(i) * np.sin(Omega), -np.sin(i) * np.cos(Omega), np.cos(i)]
+        )
         sin_beta = np.clip(normal @ sun, -1.0, 1.0)
         ratio = R_e / a
         if abs(sin_beta) >= ratio:
@@ -29,12 +78,39 @@ def make_w_ecl(sun_vector_eci, R_e=R_EARTH):
 
 
 def algorithm_1(
-    t_i, a_i, a_f, i_i, i_f, Omega_i, m_i, I_sp,
-    T_max, rho_0, H_0, C_D, S, N, w_ecl,
-    mu=MU_EARTH, R_e=R_EARTH,
-    J2=J2, *, return_details=False,
+    t_i,
+    a_i,
+    a_f,
+    i_i,
+    i_f,
+    Omega_i,
+    m_i,
+    I_sp,
+    T_max,
+    rho_0,
+    H_0,
+    C_D,
+    S,
+    N,
+    w_ecl,
+    mu=MU_EARTH,
+    R_e=R_EARTH,
+    *,
+    return_details=False,
 ):
-    """Minimum-time two-orbital-element trageting (a_i,i_i) -> (a_f,i_f)
+    """Estimate an averaged Edelbaum transfer (a_i, i_i) -> (a_f, i_f).
+
+    Follows Apa et al.'s Algorithm 1: quasi-circular orbit geometry with
+    maximum thrust when available, mass depletion, averaged eclipse/drag
+    timing corrections, and secular J2 RAAN drift. This is a preliminary
+    minimum-time approximation, not a constrained trajectory optimization.
+
+    The beta profile is the out-of-plane yaw angle relative to tangential
+    thrust. Executing it requires local-frame to ECI conversion and normal
+    thrust sign reversals over each revolution (Edelbaum/Gauss steering).
+    Those operations, including the choice to use planned RAAN for switching,
+    belong to scenario callbacks such as make_command(), not this algorithm.
+    Final orbital phase and eccentricity are not independently targeted.
 
     Parameters
     ----------
@@ -65,34 +141,56 @@ def algorithm_1(
         Number of transfer discretization points; at least two.
     w_ecl : callable
         Function (t, a, i, Omega) returning the orbit-averaged fraction
-        available for thrusting, in (0, 1]. See [this](https://commons.erau.edu/ijaaa/vol6/iss5/15/)
+        available for thrusting, in (0, 1]. Use 1 for continuous sunlight.
     mu : float, optional
         Central-body gravitational parameter [km^3/s^2].
     R_e : float, optional
         Central-body equatorial radius [km].
-
     return_details : bool, keyword-only
         Append a dictionary of phase/profile arrays without changing the calculation.
 
     Returns
     -------
     Delta_V_f : float
-        Transfer velocity increment [km/s].
+        Edelbaum characteristic velocity increment [km/s]. Drag changes the
+        estimated duration; it does not add a separate loss to this value.
     Delta_t : float
         Transfer duration, including eclipse and drag effects [s].
     Delta_Omega : float
         Accumulated, unwrapped J2 RAAN change [rad].
+    details : dict, optional
+        Appended when return_details=True: arrays t [absolute seconds], a [km],
+        i and Omega [rad], m [kg], and beta [rad].
 
     References
     ----------
-    Riccardo - Low-Thrust Propulsion and Drift Orbit Optimization for Multi-Client Servicing Missions in Low Earth Orbit
+    Apa, Hudson, and Romano, "Low-Thrust Propulsion and Drift Orbit
+    Optimization for Multi-Client Servicing Missions in Low Earth Orbit,"
+    Algorithm 1.
+    Kluever, "Using Edelbaum's Method to Compute Low-Thrust Transfers with
+    Earth-Shadow Eclipses."
+    Kluever, "Low-Thrust Trajectory Optimization Using Orbital Averaging and
+    Control Parameterization," in Spacecraft Trajectory Optimization,
+    edited by Conway, Chapter 5 (textbook background).
     """
 
     if a_i == a_f and i_i == i_f:
         result = (0.0, 0.0, 0.0)
-        return (*result, {"t": np.array([t_i]), "a": np.array([a_i]),
-                          "i": np.array([i_i]), "Omega": np.array([Omega_i]),
-                          "m": np.array([m_i]), "beta": np.array([0.0])}) if return_details else result
+        return (
+            (
+                *result,
+                {
+                    "t": np.array([t_i]),
+                    "a": np.array([a_i]),
+                    "i": np.array([i_i]),
+                    "Omega": np.array([Omega_i]),
+                    "m": np.array([m_i]),
+                    "beta": np.array([0.0]),
+                },
+            )
+            if return_details
+            else result
+        )
 
     # 1
     V_i = np.sqrt(mu / a_i)
@@ -101,10 +199,7 @@ def algorithm_1(
     f_t = T_max / m_i / 1000.0
 
     # 2
-    Delta_V_f = np.sqrt(
-        V_i**2 + V_f**2
-        - 2 * V_i * V_f * np.cos(np.pi / 2 * Delta_i)
-    )
+    Delta_V_f = np.sqrt(V_i**2 + V_f**2 - 2 * V_i * V_f * np.cos(np.pi / 2 * Delta_i))
 
     # 3: Use the steering magnitude; step 10 applies the inclination sign.
     beta_0 = np.arctan2(
@@ -127,27 +222,23 @@ def algorithm_1(
 
     # 5–12
     for k in range(N):
-        t[k] = t_i + k * Delta_t                         # 6
-        Delta_V[k] = (t[k] - t_i) * f_t                 # 7
+        t[k] = t_i + k * Delta_t  # 6
+        Delta_V[k] = (t[k] - t_i) * f_t  # 7
 
-        a[k] = mu / (                                  # 8
-            V_i**2 + Delta_V[k]**2
-            - 2 * V_i * Delta_V[k] * np.cos(beta_0)
+        a[k] = mu / (  # 8
+            V_i**2 + Delta_V[k] ** 2 - 2 * V_i * Delta_V[k] * np.cos(beta_0)
         )
 
-        V[k] = np.sqrt(mu / a[k])                       # 9
+        V[k] = np.sqrt(mu / a[k])  # 9
 
-        i[k] = i_i + 2 * np.sign(Delta_i) / np.pi * (    # 10
-            np.arctan2(
-                (Delta_V[k] - V_i * np.cos(beta_0)),
-                (V_i * np.sin(beta_0))
-            )
-            + np.pi / 2 - beta_0
+        i[k] = i_i + 2 * np.sign(Delta_i) / np.pi * (  # 10
+            np.arctan2((Delta_V[k] - V_i * np.cos(beta_0)), (V_i * np.sin(beta_0)))
+            + np.pi / 2
+            - beta_0
         )
 
-        beta[k] = np.arctan2(                           # 11
-            V_i * np.sin(beta_0),
-            (V_i * np.cos(beta_0) - Delta_V[k])
+        beta[k] = np.arctan2(  # 11
+            V_i * np.sin(beta_0), (V_i * np.cos(beta_0) - Delta_V[k])
         )
 
     # 13
@@ -156,34 +247,39 @@ def algorithm_1(
 
     # 14–23
     for j in range(N - 1):
-        w = w_ecl(t[j], a[j], i[j], Omega[j])            # 15
+        w = w_ecl(t[j], a[j], i[j], Omega[j])  # 15
 
-        m[j + 1] = m[j] * np.exp(                       # 16
+        m[j + 1] = m[j] * np.exp(  # 16
             -(Delta_V[j + 1] - Delta_V[j]) / (I_sp * G0 / 1000.0)
         )
 
-        m_bar = (m[j] + m[j + 1]) / 2                   # 17
+        m_bar = (m[j] + m[j + 1]) / 2  # 17
 
-        f_d = S * rho_0 * C_D / 2 * 0.5 * (            # 18
-            V[j]**2 / m[j] * np.exp(-(a[j] - R_e) / H_0)
-            + V[j + 1]**2 / m[j + 1]
-            * np.exp(-(a[j + 1] - R_e) / H_0)
+        f_d = (
+            S
+            * rho_0
+            * C_D
+            / 2
+            * 0.5
+            * (  # 18
+                V[j] ** 2 / m[j] * np.exp(-(a[j] - R_e) / H_0)
+                + V[j + 1] ** 2 / m[j + 1] * np.exp(-(a[j + 1] - R_e) / H_0)
+            )
         )
 
-        f_t_j = T_max / m_bar / 1000.0 - f_d * np.cos(           # 19
+        f_t_j = T_max / m_bar / 1000.0 - f_d * np.cos(  # 19
             (beta[j] + beta[j + 1]) / 2
         )
 
-        t[j + 1] = t[j] + (                            # 20
+        t[j + 1] = t[j] + (  # 20
             (Delta_V[j + 1] - Delta_V[j]) / (f_t_j * w)
         )
 
-        Omega_dot_j = (                                # 21
-            -3 / 2 * J2 * np.sqrt(mu / a[j]**3)
-            * (R_e / a[j])**2 * np.cos(i[j])
+        Omega_dot_j = (  # 21
+            -3 / 2 * J2 * np.sqrt(mu / a[j] ** 3) * (R_e / a[j]) ** 2 * np.cos(i[j])
         )
 
-        Omega[j + 1] = Omega[j] + Omega_dot_j * (        # 22
+        Omega[j + 1] = Omega[j] + Omega_dot_j * (  # 22
             t[j + 1] - t[j]
         )
 
@@ -194,12 +290,41 @@ def algorithm_1(
 
 
 def algorithm_2(
-    t_i, a_i, a_f, i_i, i_f, Omega_i, m_i, I_sp,
-    T_max, rho_0, H_0, C_D, S, N,
-    Omega_c_i, a_D, i_D, w_ecl,
-    mu=MU_EARTH, R_e=R_EARTH, *, return_details=False,
+    t_i,
+    a_i,
+    a_f,
+    i_i,
+    i_f,
+    Omega_i,
+    m_i,
+    I_sp,
+    T_max,
+    rho_0,
+    H_0,
+    C_D,
+    S,
+    N,
+    Omega_c_i,
+    a_D,
+    i_D,
+    w_ecl,
+    mu=MU_EARTH,
+    R_e=R_EARTH,
+    *,
+    return_details=False,
 ):
-    """Minimum-time two-orbital-element targeting (a_i,i_i) -> (a_f,i_f)
+    """Estimate a thrust-drift-thrust transfer with approximate RAAN matching.
+
+    Follows Apa et al.'s Algorithm 2 for specified drift parameters a_D, i_D;
+    it does not optimize those parameters. Algorithm 1 supplies the powered
+    legs, differential J2 precession supplies the RAAN correction, and the
+    drift includes a constant-acceleration drag-compensation estimate.
+
+    This is the non-iterative approximation: leg 3 is evaluated immediately
+    after leg 1 using its predicted end mass/RAAN, without shifting the
+    eclipse model to the post-drift epoch or including drift fuel depletion
+    in leg 3. Final slot phase is not targeted. Equal drift/target nodal
+    rates make the drift-time expression singular.
 
     Parameters
     ----------
@@ -241,7 +366,6 @@ def algorithm_2(
         Central-body gravitational parameter [km^3/s^2].
     R_e : float, optional
         Central-body equatorial radius [km].
-
     return_details : bool, keyword-only
         Append a dictionary of phase/profile arrays without changing the calculation.
 
@@ -251,16 +375,37 @@ def algorithm_2(
         Total velocity increment, including drift drag compensation [km/s].
     ToF : float
         Total duration of the three phases [s].
+    details : dict, optional
+        Appended when return_details=True: leg1 and leg3 Algorithm 1 profile
+        dictionaries and durations=(thrust_1, drift, thrust_3) [s]. The leg3
+        time array retains its nominal pre-drift epoch.
 
     References
     ----------
-    Riccardo - Low-Thrust Propulsion and Drift Orbit Optimization for Multi-Client Servicing Missions in Low Earth Orbit
+    Apa, Hudson, and Romano, "Low-Thrust Propulsion and Drift Orbit
+    Optimization for Multi-Client Servicing Missions in Low Earth Orbit,"
+    Algorithm 2. See algorithm_1 for the Edelbaum/Kluever powered-arc sources.
     """
     # 1: Initial orbit -> drift orbit
     Delta_V_1, Delta_t_1, Delta_Omega_1, leg1 = algorithm_1(
-        t_i, a_i, a_D, i_i, i_D, Omega_i, m_i, I_sp,
-        T_max, rho_0, H_0, C_D, S, N, w_ecl,
-        mu, R_e, J2, return_details=True,
+        t_i,
+        a_i,
+        a_D,
+        i_i,
+        i_D,
+        Omega_i,
+        m_i,
+        I_sp,
+        T_max,
+        rho_0,
+        H_0,
+        C_D,
+        S,
+        N,
+        w_ecl,
+        mu,
+        R_e,
+        return_details=True,
     )
 
     # Mass after phase 1, needed for the second Algorithm 1 call.
@@ -268,14 +413,28 @@ def algorithm_2(
 
     # 2: Drift orbit -> final orbit (paper's non-iterative approximation).
     Delta_V_3, Delta_t_3, Delta_Omega_3, leg3 = algorithm_1(
-        t_i + Delta_t_1, a_D, a_f, i_D, i_f,
-        Omega_i + Delta_Omega_1, m_D, I_sp,
-        T_max, rho_0, H_0, C_D, S, N, w_ecl,
-        mu, R_e, J2, return_details=True,
+        t_i + Delta_t_1,
+        a_D,
+        a_f,
+        i_D,
+        i_f,
+        Omega_i + Delta_Omega_1,
+        m_D,
+        I_sp,
+        T_max,
+        rho_0,
+        H_0,
+        C_D,
+        S,
+        N,
+        w_ecl,
+        mu,
+        R_e,
+        return_details=True,
     )
 
-    Omega_dot_D = -1.5 * J2 * np.sqrt(mu/a_D**3) * (R_e/a_D)**2 * np.cos(i_D)
-    Omega_dot_c = -1.5 * J2 * np.sqrt(mu/a_f**3) * (R_e/a_f)**2 * np.cos(i_f)
+    Omega_dot_D = -1.5 * J2 * np.sqrt(mu / a_D**3) * (R_e / a_D) ** 2 * np.cos(i_D)
+    Omega_dot_c = -1.5 * J2 * np.sqrt(mu / a_f**3) * (R_e / a_f) ** 2 * np.cos(i_f)
 
     # 3
     Delta_Omega_S = Omega_i + Delta_Omega_1 + Delta_Omega_3
@@ -284,17 +443,26 @@ def algorithm_2(
     # 4: Select the RAAN wrap in the direction of relative precession.
     rate = Omega_dot_D - Omega_dot_c
     gap = Delta_Omega_c - Delta_Omega_S
-    Delta_t_2 = (gap % (2*np.pi))/rate if rate > 0 else -((-gap) % (2*np.pi))/rate
+    Delta_t_2 = (
+        (gap % (2 * np.pi)) / rate if rate > 0 else -((-gap) % (2 * np.pi)) / rate
+    )
 
     # 5: m_D computed above.
     # 6
-    f_d_2 = S * rho_0 * C_D / 2 * mu/(a_D*m_D) * np.exp(-(a_D-R_e)/H_0)
+    f_d_2 = S * rho_0 * C_D / 2 * mu / (a_D * m_D) * np.exp(-(a_D - R_e) / H_0)
 
     # 7
     Delta_V_2 = f_d_2 * Delta_t_2
     Delta_V = Delta_V_1 + Delta_V_2 + Delta_V_3
     ToF = Delta_t_1 + Delta_t_2 + Delta_t_3
     if return_details:
-        return Delta_V, ToF, {"leg1": leg1, "leg3": leg3,
-                             "durations": (Delta_t_1, Delta_t_2, Delta_t_3)}
+        return (
+            Delta_V,
+            ToF,
+            {
+                "leg1": leg1,
+                "leg3": leg3,
+                "durations": (Delta_t_1, Delta_t_2, Delta_t_3),
+            },
+        )
     return Delta_V, ToF
