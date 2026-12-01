@@ -68,13 +68,15 @@ class Simulator:
     """
 
     def __init__(self, satellites, perturbations=("J2", "drag"),
-                 earth_rotation=True, rtol=1e-12, atol=1e-12, method="DOP853"):
+                 earth_rotation=True, rtol=1e-12, atol=1e-12, method="DOP853",
+                 thrust_fn=None):
         self.satellites = list(satellites)
         self.perturbations = set(perturbations)
         self.earth_rotation = earth_rotation
         self.rtol = rtol
         self.atol = atol
         self.method = method
+        self.thrust_fn = thrust_fn
 
     def propagate(self, t_span, t_eval=None):
         """Integrate from t_span[0] to t_span[1].
@@ -103,7 +105,8 @@ class Simulator:
             method=self.method,
             rtol=self.rtol,
             atol=self.atol,
-            args=(cda_over_m, use_j2, use_drag, self.earth_rotation),
+            args=(cda_over_m, use_j2, use_drag, self.earth_rotation,
+                  self.thrust_fn),
         )
         if not sol.success:
             raise RuntimeError(f"Propagation failed: {sol.message}")

@@ -2,7 +2,7 @@
 
 Vectorized multi-satellite orbit propagator with Earth as the central body. Supports J2 oblateness and piecewise-exponential atmospheric drag (Earth-rotation aware). Walker T/P/F constellation generator and reusable plot panels included.
 
-Phase 1 of a larger low-thrust constellation optimization pipeline.
+Phase 2 adds a low-thrust trajectory optimizer: orbital averaging of Gauss' VOP with quasi-circular steering laws (Kluever ch. 5), solved as a small SLSQP NLP. The optimizer's control law can be fed back as a `thrust_fn` into the full ECI Simulator for validation.
 
 ## Install
 
@@ -24,6 +24,12 @@ python -m example
 # Sample scenario: Walker 24/6/2 at 700 km LEO, 1 day, J2 + drag.
 # Writes PNGs under scenarios/plots/walker_leo/ and shows them interactively.
 python -m scenarios.walker_leo
+
+# Low-thrust optimization: Kluever ch. 5 Case A (minimum-time LEO → GEO).
+# Runs the averaged NLP, then re-propagates the resulting steering law
+# through the full ECI Simulator with J2 as a validation pass.
+# Writes PNGs under scenarios/plots/leo_to_geo/.
+python -m scenarios.leo_to_geo
 ```
 
 ## Core API
@@ -78,8 +84,10 @@ Then: `python -m scenarios.my_scenario`.
 |---|---|
 | `constants.py` | Physical constants + piecewise-exponential atmosphere table |
 | `astro.py` | Classical ↔ Cartesian element conversions, Kepler solver, PQW rotations |
-| `dynamics.py` | Vectorized accelerations: central body + J2 + drag |
-| `sim.py` | `Satellite`, `walker()`, `Simulator.propagate()` |
+| `dynamics.py` | Vectorized accelerations: central body + J2 + drag + optional `thrust_fn` callback |
+| `sim.py` | `Satellite`, `walker()`, `Simulator.propagate()` (also accepts `thrust_fn=`) |
+| `avg.py` | Quasi-circular optimal steering + orbital-averaged Gauss VOP + RK4 for mean elements |
+| `optimize.py` | `optimize_transfer()` — SLSQP NLP over (costate nodes, t_f) |
 | `plots.py` | `plot_trajectories_3d`, `plot_elements`, `plot_altitude`, `plot_ground_tracks`, `summary()` |
 | `example.py` | Verification suite |
 | `scenarios/` | One script per scenario; outputs land in `scenarios/plots/` |
@@ -92,6 +100,27 @@ Then: `python -m scenarios.my_scenario`.
 - **Drag**: `a = -½ρ(C_dA/m)|v_rel|v_rel` with `v_rel = v − ω_⊕ × r` (toggle via `earth_rotation=False`).
 - **Walker**: standard T/P/F — RAAN spacing 360°/P, in-plane spacing 360°/(T/P), inter-plane phase F·360°/T.
 
+## Low-thrust optimization
+
+The averaged dynamics + NLP live in `avg.py` and `optimize.py`. A costate-parameterized direct method (Kluever, ch. 5) picks 3 nodes of `(a·λ_a, λ_e, λ_i)` plus the final time `t_f`; terminal `(a, e, i)` targets become SQP equality constraints. Quasi-circular steering laws (paper Eqs. 5.24 + 5.30) give the in-plane and out-of-plane thrust angles analytically, so the control profile never needs discretization.
+
+```python
+from optimize import optimize_transfer
+from constants import R_EARTH, DAY_TO_SEC
+import numpy as np
+
+result = optimize_transfer(
+    initial=(R_EARTH + 549.0, 1e-4, np.deg2rad(28.5), 0.0, 0.0),
+    target =(42164.0,         1e-4, 1e-4,             0.0, 0.0),
+    mass_0=1200.0,
+    thrust_params=(10e3, 0.65, 3300.0),      # 10 kW Hall, η=0.65, I_sp=3300 s
+    n_nodes=3, objective="time",
+)
+# → t_f ≈ 185 days, m_f/m_0 ≈ 0.834 (paper: 199 d / 0.839; we skip eclipse).
+```
+
+To validate, build a `thrust_fn(t, state) → (N, 3)` callback from the optimizer result and pass it to `Simulator(..., thrust_fn=thrust_fn)`. See `scenarios/leo_to_geo.py` for a complete demo (optimize → validate → plot averaged vs. ECI histories).
+
 ## Out of scope (deferred)
 
-SRP, third-body (Moon/Sun), tesseral harmonics beyond J2, NRLMSISE-00 atmosphere, low-thrust actuation, variational / sensitivity propagation.
+SRP, third-body (Moon/Sun), tesseral harmonics beyond J2, NRLMSISE-00 atmosphere, variational / sensitivity propagation. Low-thrust: Earth-shadow (eclipse) model, "complete" (non-circular) steering laws for GTO→GEO, variable-I_sp modulation, Kechichian/Edelbaum closed-form initial-costate guess, multi-sat coupled optimization.

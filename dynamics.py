@@ -25,8 +25,14 @@ def density(h_km):
     return np.where((h >= 0.0) & (h < ATMOSPHERE_MAX_ALT), rho, 0.0)
 
 
-def accelerations(t, flat_state, cda_over_m, use_j2, use_drag, earth_rotation):
-    """Right-hand side for N-satellite propagation. Returns d/dt flat_state."""
+def accelerations(t, flat_state, cda_over_m, use_j2, use_drag, earth_rotation,
+                  thrust_fn=None):
+    """Right-hand side for N-satellite propagation. Returns d/dt flat_state.
+
+    If thrust_fn is given, it is called as thrust_fn(t, state) with state
+    shaped (N, 6) [rx, ry, rz, vx, vy, vz] and must return (N, 3) ECI thrust
+    acceleration in km/s^2, added to the total acceleration.
+    """
     N = cda_over_m.size
     state = flat_state.reshape(N, 6)
     r = state[:, 0:3]
@@ -63,6 +69,9 @@ def accelerations(t, flat_state, cda_over_m, use_j2, use_drag, earth_rotation):
         #  net factor 1e3).
         drag_coef = -500.0 * rho * cda_over_m * v_rel_norm
         a += drag_coef[:, None] * v_rel
+
+    if thrust_fn is not None:
+        a = a + thrust_fn(t, state)
 
     deriv = np.empty_like(state)
     deriv[:, 0:3] = v

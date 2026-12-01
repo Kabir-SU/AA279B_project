@@ -15,6 +15,12 @@ OMEGA_EARTH = 7.2921159e-5      # rad/s (sidereal rotation rate)
 DAY_TO_SEC = 86400.0
 MIN_TO_SEC = 60.0
 
+# Rocket equation / electric propulsion
+G0 = 9.80665                    # m/s^2 (standard gravity for Isp calcs)
+
+# Astronomical epoch (Julian Date of J2000.0 = 2000-01-01 12:00 TT)
+JD_J2000 = 2451545.0
+
 # Piecewise-exponential atmosphere (Vallado 4e, Table 8-4; 0-1000 km).
 # For altitude h in km lying in bin [h_i, h_{i+1}):
 #     rho(h) = RHO0[i] * exp( -(h - H0[i]) / H_SCALE[i] )
