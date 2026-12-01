@@ -17,6 +17,7 @@ eccentricity they never recover from. A feedback law belongs beside it here.
 """
 
 import numpy as np
+from astro import cart_to_coe
 from constants import MU_EARTH, R_EARTH
 
 # Sun direction used when a scenario does not supply one. A fixed +x Sun is an
@@ -63,53 +64,12 @@ def edelbaum_direction(state, beta, node):
     return np.cos(beta) * tangent + np.sin(beta) * np.sign(radial @ node_axis) * normal
 
 
-def circularization_weight(state, direction, sun_direction):
-    """Throttle weight for eccentricity-reducing, perigee-raising thrust.
-
-    A heuristic execution refinement, not part of Apa's algorithms. It
-    preserves steering and never increases thrust above the nominal value.
-    Activation uses the sufficient condition rp*|sin(beta_sun)| >= R_E: even
-    the periapsis-radius circle in the current plane clears the shadow, which
-    guarantees illumination of the osculating ellipse, conservatively.
-    Rates below are the thrust contributions from Gauss/eccentricity-vector
-    dynamics for unit acceleration; gravity and drag are not differentiated.
-
-    Measured on `gps_deployment --satellite 4`, this buys 6% in eccentricity
-    (0.117 -> 0.105) and costs 32 degrees of inclination (56.3 -> 22.9 against
-    a 55 degree target), so it is not a substitute for closing the loop.
-    """
-    r, v = state[:3], state[3:6]
-    radius = np.linalg.norm(r)
-    h = np.cross(r, v)
-    eccentricity_vector = ((v @ v - MU_EARTH / radius) * r - (r @ v) * v) / MU_EARTH
-    e = np.linalg.norm(eccentricity_vector)
-    a = 1 / (2 / radius - v @ v / MU_EARTH)
-    sun = np.asarray(sun_direction) / np.linalg.norm(sun_direction)
-    clearance = a * (1 - e) * abs(h @ sun) / np.linalg.norm(h) - R_EARTH
-    if a <= 0 or e >= 1 or clearance < 0:
-        return 1.0  # Keep the original planner command until fully illuminated.
-    if e < 1e-4:
-        return 1.0
-    direction = np.asarray(direction) / np.linalg.norm(direction)
-    e_vector_rate = (
-        2 * (v @ direction) * r - (r @ direction) * v - (r @ v) * direction
-    ) / MU_EARTH
-    e_rate = eccentricity_vector @ e_vector_rate / e
-    a_rate = 2 * a * a / MU_EARTH * (v @ direction)
-    perigee_rate = (1 - e) * a_rate - a * e_rate
-    weight = np.clip(-e_rate * np.linalg.norm(v) / 2, 0, 1) if perigee_rate > 0 else 0.0
-    # Fade out near circularity instead of switching abruptly at the tolerance.
-    strength = np.clip((e - 1e-4) / 1e-3, 0, 1) * np.clip(clearance / 100.0, 0, 1)
-    return float(1 - strength + strength * weight)
-
-
 def edelbaum_open_loop(
     profile,
     *,
     eclipses=True,
     sun_direction=None,
     duration=None,
-    circularize=False,
     impulse_limited=False,
 ):
     """Replay an Algorithm 1 beta profile open loop.
@@ -121,7 +81,6 @@ def edelbaum_open_loop(
         longer than the arc it gets; nothing here compensates.
     sun_direction : callable t -> ECI Sun vector, or None for a fixed +x Sun.
     duration : thrust cutoff epoch, defaulting to the profile's own end.
-    circularize : weight the throttle by `circularization_weight`.
     impulse_limited : track progress through the profile by consumed
         propellant rather than by clock, and stop at the profile's final mass.
         Keeps coast and low-throttle periods from skipping steering.
@@ -145,10 +104,193 @@ def edelbaum_open_loop(
         )
         beta = np.interp(progress, profile["t"], profile["beta"])
         node = np.interp(progress, profile["t"], profile["Omega"])
-        direction = edelbaum_direction(state, beta, node)
-        weight = (
-            circularization_weight(state, direction, sun(t)) if circularize else 1.0
-        )
-        return weight, direction
+        return 1.0, edelbaum_direction(state, beta, node)
 
     return command
+
+
+# ---------------------------------------------------------------------------
+# Feedback steering
+# ---------------------------------------------------------------------------
+#
+# Two laws, both closing on the target elements instead of replaying a plan.
+#
+# `ruggiero_feedback` blends the per-element optimal thrust directions of
+# Ruggiero et al., IEPC-2011-102, Table 1, weighting each by how long that
+# element would take to fix at its best achievable rate. Weighting by the
+# relative error instead is tempting and does not work: the target
+# eccentricity is zero, so error/target is undefined for the one element the
+# controller exists to hold.
+#
+# RAAN is deliberately not controlled. An equinoctial Q-law closing on the
+# node was tried and removed: the node is cheaper to buy with launch timing,
+# since rotating the injection longitude rotates the whole transfer, and
+# spending thrust on it costs semimajor axis and inclination that nothing
+# else can supply.
+
+
+def _max_rates(a, e, inc, p, accel, mu=MU_EARTH):
+    """Largest achievable |d/dt| for a, e and i at this state [per second].
+
+    From the Gauss equations maximised over thrust direction and true
+    anomaly; these are the denominators of Ruggiero's efficiency ratio
+    (Table 4) and the `oe_xx` of the Q-law.
+    """
+    n = np.sqrt(mu / a**3)
+    h = np.sqrt(mu * p)
+    return {
+        "a": 2.0 * accel / n * np.sqrt((1.0 + e) / max(1.0 - e, 1e-12)),
+        "e": 2.0 * accel * np.sqrt(p / mu),
+        "i": accel * a * (1.0 + e) / h,
+    }
+
+
+def _element_directions(e, nu, E, theta, switch_softness=0.0,
+                        node_reference=0.0):
+    """Unit thrust directions maximising each element's rate, in RCN.
+
+    Ruggiero Table 1: `a` and `e` are purely in-plane, `i` purely
+    out-of-plane, so the three compete for the same thrust vector rather
+    than composing freely.
+
+    The inclination direction is sgn(cos theta), a hard reversal twice per
+    revolution. That is right physically and expensive numerically: the
+    right-hand side jumps, the integrator rejects steps around the switch
+    and collapses its step size. `switch_softness` > 0 replaces the sign
+    with tanh(cos theta / softness), which is within a rounding error of
+    the sign except in a narrow band about the switch -- and in that band
+    normal thrust barely moves inclination anyway, so almost nothing is
+    given up. This is Ruggiero's own efficiency argument applied to the
+    switch rather than to the orbit arc.
+    """
+    alpha_a = np.arctan2(e * np.sin(nu), 1.0 + e * np.cos(nu))
+    alpha_e = np.arctan2(np.sin(nu), np.cos(nu) + np.cos(E))
+    # Measure the switch from `node_reference`, not from the inertial x
+    # axis. The reversal point *is* the line of nodes the plane change is
+    # built about, so this is what sets the RAAN the transfer arrives on --
+    # and it costs nothing, which launch timing does not: injection
+    # longitude only moves the final node with a gain of about 0.45,
+    # because the switch stays put while the spacecraft moves past it.
+    swing = np.cos(theta - node_reference)
+    if switch_softness > 0.0:
+        normal_sign = float(np.tanh(swing / switch_softness))
+    else:
+        normal_sign = float(np.sign(swing) or 1.0)
+    return {
+        # (radial, circumferential, normal)
+        "a": np.array([np.sin(alpha_a), np.cos(alpha_a), 0.0]),
+        "e": np.array([np.sin(alpha_e), np.cos(alpha_e), 0.0]),
+        "i": np.array([0.0, 0.0, normal_sign]),
+    }
+
+
+def ruggiero_feedback(
+    a_target,
+    inc_target,
+    e_target=0.0,
+    *,
+    weights=None,
+    eccentricity_limit=0.05,
+    eccentricity_gain=20.0,
+    tolerances=(10.0, 1e-3, 1e-3),
+    thrust=1.0,
+    taper=3600.0,
+    switch_softness=0.0,
+    node_reference=0.0,
+    eclipses=True,
+    sun_direction=None,
+    mu=MU_EARTH,
+):
+    """Blend Ruggiero's per-element optimal directions by time-to-go.
+
+    weights : per-element multipliers on top of the time-to-go weighting,
+        keyed "a", "e", "i". Time-to-go alone gives eccentricity under 1% of
+        the thrust direction, which is correct in the sense that e is cheap
+        to fix and wrong in the sense that it is the element that runs away.
+    tolerances : (a [km], e, inclination [rad]) deadband. Inside it the
+        thruster coasts.
+    node_reference : inertial angle the inclination switch reverses about
+        [rad]. This is the line of nodes the plane change is built around,
+        so it selects the RAAN the transfer arrives on, at no propellant
+        cost. Leaving it at zero pins every transfer to the same node.
+    thrust : thruster force [N], used only to turn the blend into real
+        seconds of time-to-go so `taper` means what it says. It does not
+        scale the commanded direction.
+    taper : the blend vector has units of seconds -- it is a sum of
+        per-element times-to-go -- so its magnitude measures how far the
+        orbit still has to travel. Below `taper` seconds of remaining work
+        the throttle ramps down linearly to zero. Without this the law
+        commands FULL thrust right up to the deadband edge, normalising a
+        blend vector that has shrunk to rounding noise: the direction then
+        flails, the right-hand side stops being smooth, and the integrator
+        collapses its step size. Measured: the 50-to-60 day segment of a
+        GPS transfer went from 7 seconds to over 16 minutes without it.
+    eccentricity_limit, eccentricity_gain : the e weight is multiplied by
+        1 + gain * (e/limit)^2, so eccentricity is ignored while it is
+        harmless and dominates once it approaches the limit. This is the
+        penalty idea of the Q-law applied to the simpler law.
+    """
+    W = {"a": 1.0, "e": 1.0, "i": 1.0} | dict(weights or {})
+    sun = (lambda t: FIXED_SUN) if sun_direction is None else sun_direction
+
+    def command(t, state):
+        r, v = state[:3], state[3:6]
+        radial, tangent, normal = rtn_frame(r, v)
+        if eclipses and in_shadow(r, sun(t)):
+            return 0.0, tangent
+        a, e, inc, _, arg_peri, mean = cart_to_coe(r, v, mu)
+        accel = thrust / max(state[6], 1e-9) / 1000.0  # km/s^2
+        p = a * (1.0 - e * e)
+        nu = _true_anomaly(e, mean)
+        E = _eccentric_anomaly(e, nu)
+        theta = arg_peri + nu
+        rates = _max_rates(a, e, inc, p, accel, mu)
+        errors = {"a": a_target - a, "e": e_target - e, "i": inc_target - inc}
+        directions = _element_directions(
+            e, nu, E, theta, switch_softness, node_reference
+        )
+
+        gain = {"a": 1.0, "i": 1.0}
+        gain["e"] = 1.0 + eccentricity_gain * (e / eccentricity_limit) ** 2
+
+        if (
+            abs(errors["a"]) <= tolerances[0]
+            and abs(errors["e"]) <= tolerances[1]
+            and abs(errors["i"]) <= tolerances[2]
+        ):
+            return 0.0, tangent  # converged: hold, do not chatter
+
+        blend = np.zeros(3)
+        for key, err in errors.items():
+            weight = W[key] * gain[key] * err / rates[key]
+            blend += weight * directions[key]
+        if not np.any(blend):
+            return 0.0, tangent
+        magnitude = float(np.linalg.norm(blend))
+        unit = blend / magnitude
+        direction = unit[0] * radial + unit[1] * tangent + unit[2] * normal
+        return float(np.clip(magnitude / taper, 0.0, 1.0)), direction
+
+    return command
+
+
+def _true_anomaly(e, mean_anomaly):
+    """True anomaly from mean anomaly [rad]; mean anomaly is the argument of
+    latitude for a circular orbit, where true anomaly is the same angle."""
+    from astro import solve_kepler
+
+    if e < 1e-12:
+        return float(mean_anomaly)
+    E = solve_kepler(float(mean_anomaly), float(e))
+    return float(
+        2.0 * np.arctan2(np.sqrt(1.0 + e) * np.sin(0.5 * E),
+                         np.sqrt(1.0 - e) * np.cos(0.5 * E))
+    )
+
+
+def _eccentric_anomaly(e, nu):
+    """Eccentric anomaly from true anomaly [rad]."""
+    return float(
+        2.0 * np.arctan2(np.sqrt(1.0 - e) * np.sin(0.5 * nu),
+                         np.sqrt(1.0 + e) * np.cos(0.5 * nu))
+    )

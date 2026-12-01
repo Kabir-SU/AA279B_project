@@ -127,3 +127,57 @@ def test_command_direction_is_always_finite_and_nonzero():
         _, direction = command(0.0, state)
         assert np.all(np.isfinite(direction))
         assert np.linalg.norm(direction) > 0.0
+
+
+# --- feedback laws ---------------------------------------------------------
+
+
+def target_state(radius=7000.0, inc=0.0, u=0.0, e=0.0, mass=500.0):
+    from astro import coe_to_cart
+    r, v = coe_to_cart((radius, e, inc, 0.0, 0.0, u), MU_EARTH)
+    return np.concatenate([r, v, [mass]])
+
+
+def test_feedback_commands_a_unit_direction():
+    from control import ruggiero_feedback
+    cmd = ruggiero_feedback(R_EARTH + 20200.0, np.deg2rad(55.0))
+    throttle, direction = cmd(0.0, target_state(u=0.3))
+    assert throttle == pytest.approx(1.0)
+    assert np.linalg.norm(direction) == pytest.approx(1.0, abs=1e-9)
+    assert np.all(np.isfinite(direction))
+
+
+def test_feedback_coasts_in_shadow():
+    from control import ruggiero_feedback
+    cmd = ruggiero_feedback(R_EARTH + 20200.0, np.deg2rad(55.0))
+    assert cmd(0.0, target_state(u=np.pi))[0] == 0.0  # behind Earth, +x Sun
+    assert cmd(0.0, target_state(u=0.0))[0] == pytest.approx(1.0)
+
+
+def test_feedback_redirects_rather_than_throttling():
+    """The distinction from the retired circularization weight.
+
+    That heuristic only scaled the throttle, so it could subtract progress
+    and never redirect it. These laws always command full thrust and move
+    the direction instead.
+    """
+    from control import ruggiero_feedback
+    cmd = ruggiero_feedback(R_EARTH + 20200.0, np.deg2rad(55.0))
+    circular = cmd(0.0, target_state(u=0.4, e=0.0))[1]
+    eccentric = cmd(0.0, target_state(u=0.4, e=0.02))[1]
+    assert not np.allclose(circular, eccentric, atol=1e-6)
+
+
+def test_eccentricity_barrier_steers_harder_as_e_grows():
+    """The term time-to-go weighting cannot supply on its own."""
+    from control import rtn_frame, ruggiero_feedback
+    cmd = ruggiero_feedback(R_EARTH + 20200.0, np.deg2rad(55.0),
+                            eccentricity_gain=2000.0)
+    shares = []
+    for e in (0.001, 0.02, 0.05):
+        state = target_state(u=0.6, e=e)
+        _, direction = cmd(0.0, state)
+        _, _, normal = rtn_frame(state[:3], state[3:6])
+        # Out-of-plane share falls as eccentricity claims the thrust.
+        shares.append(abs(direction @ normal))
+    assert shares[0] > shares[1] > shares[2]

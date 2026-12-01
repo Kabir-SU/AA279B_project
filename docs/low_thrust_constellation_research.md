@@ -112,11 +112,11 @@ Evidence for every claim is cited inline; nothing here is speculative.
 
 ### 1. Low-thrust steering — the blocker
 
-1. Replace the open-loop beta interpolation in `gps_deployment.make_command` with Gauss-variational feedback (Ruggiero/Pergola §§II-III) so the controller closes on the target instead of replaying a plan.
+1. ~~Replace the open-loop beta interpolation with Gauss-variational feedback.~~ **Done.** `control.ruggiero_feedback`, selected by `gps_deployment --control {open-loop,ruggiero}`. Converges a, e and i by day 60 (20198 km, e = 1e-4, i = 54.94 deg) for 134 kg against the open-loop law's 124 kg over 48.7 days.
 2. Bring eccentricity into the controlled set: runs end at e = 0.12-0.15 against Apa's Assumption 1 of e <= 0.05.
 3. Handle eclipse inside the controller rather than by zeroing throttle (Kluever); the thrust blackout is what grows the eccentricity.
-4. Benchmark Varga's equinoctial Q-law against Ruggiero as the alternative, since it is nonsingular for the near-circular case this branch lives in.
-5. Retire `control.circularization_weight` or show it beats feedback — measured on satellite 4, it buys 6% in e (0.117 -> 0.105) and costs 32 deg of inclination (56.3 -> 22.9, target 55).
+4. ~~Benchmark Varga's equinoctial Q-law against Ruggiero.~~ **Tried and removed.** It closed the node well (0.06 deg against Ruggiero's ~44) but its weights did not transfer between target planes, and the node is cheaper to buy with launch timing than with thrust. Kept out of the tree rather than carried unused; see git history if it is wanted back.
+5. ~~Retire `control.circularization_weight`.~~ **Removed.** It was a throttle weight, never a steering change, so it could only subtract: measured on satellite 4 it bought 10% in e and cost 32 deg of inclination, 2700 km of altitude, and 48 kg of unburnt propellant, having zeroed the throttle for the final 13 days. The eccentricity-barrier idea survives as `ruggiero_feedback`'s `eccentricity_gain`, which redirects thrust instead of withholding it.
 6. Keep `planner.algorithm_1` as the plan generator: it hits its own endpoints to 5e-11 km and 3e-14 deg over eight raise/lower cases, so the failure is execution, not the averaged arc.
 
 ### 2. Low-thrust phasing — a second, independent failure
