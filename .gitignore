@@ -3,4 +3,4 @@ venv/
 .venv
 
 # Generated scenario output (plots and saved ephemerides).
-scenarios/plots/
+# scenarios/plots/
