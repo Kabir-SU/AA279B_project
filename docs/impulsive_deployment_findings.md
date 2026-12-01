@@ -779,6 +779,10 @@ reference across this literature and the codebase.
 
 ## Open items
 
+Items still open here are also carried, one line each, in the next-branch work
+list: [low_thrust_constellation_research.md § Next branch](low_thrust_constellation_research.md#next-branch-work-items).
+
+
 1. **Resolve the Apa Eq. (15) factor of 2** against Edelbaum (1961). §2.4.
 2. ~~Settle the mass model.~~ **Done.** The 97 kg of 500 kg was burnout mass,
    not payload: it included the tanks and engine that carried 403 kg of

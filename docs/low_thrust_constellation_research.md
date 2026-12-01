@@ -101,3 +101,50 @@ Compare sequential acquisition/phasing, a coupled drift plan, and a collocation-
 Reading priority: Apa for architecture and assumptions; Ruggiero for the first controller; Varga for nonsingular feedback; Leomanni for refinement; Kim for solution reuse; KS as a representation benchmark; the survey throughout for context.
 
 Source scope: the seven supplied PDFs were reviewed through extracted text, with emphasis on formulations and assumptions. One page of the Apa PDF did not extract; its principal assumptions, formulation, and conclusions were readable. Selected primary online copies were also checked: [Apa publisher version](https://link.springer.com/article/10.1007/s40295-026-00580-4), [Leomanni author copy](https://www.giannibi.net/research/papers/jsr21.pdf), [KS author copy](https://rexlab.ri.cmu.edu/papers/ks_low_thrust.pdf), and [KS accompanying implementation](https://github.com/RoboticExplorationLab/KSLowThrust).
+
+---
+
+## Next branch: work items
+
+Written 2026-12-01, at the close of the `const-deployment` audit, for whoever
+opens the low-thrust branch. One line each, ordered by what blocks what.
+Evidence for every claim is cited inline; nothing here is speculative.
+
+### 1. Low-thrust steering — the blocker
+
+1. Replace the open-loop beta interpolation in `gps_deployment.make_command` with Gauss-variational feedback (Ruggiero/Pergola §§II-III) so the controller closes on the target instead of replaying a plan.
+2. Bring eccentricity into the controlled set: runs end at e = 0.12-0.15 against Apa's Assumption 1 of e <= 0.05.
+3. Handle eclipse inside the controller rather than by zeroing throttle (Kluever); the thrust blackout is what grows the eccentricity.
+4. Benchmark Varga's equinoctial Q-law against Ruggiero as the alternative, since it is nonsingular for the near-circular case this branch lives in.
+5. Retire `planner.circularization_weight` or show it beats feedback — measured on satellite 4, it buys 6% in e (0.117 -> 0.105) and costs 32 deg of inclination (56.3 -> 22.9, target 55).
+6. Keep `planner.algorithm_1` as the plan generator: it hits its own endpoints to 5e-11 km and 3e-14 deg over eight raise/lower cases, so the failure is execution, not the averaged arc.
+
+### 2. Low-thrust phasing — a second, independent failure
+
+7. Add a slot-targeting layer; the planner states it does not target final phase, and runs finish 127-141 deg out.
+8. Decide whether phase is closed inside the controller or by a terminal drift, the low-thrust counterpart of `deployment.plan_phasing`.
+9. Note that fixing eccentricity will not move the phase error: they are separate defects bundled in one output line.
+
+### 3. Apa validation — after the steering works
+
+10. Re-read Apa §4 and §6.1 to find why the paper's per-leg times sit below the 150 d cap while `algorithm_2` pins to it (findings §7.5).
+11. Resolve the Apa Eq. (15) phasing factor of 2 against Edelbaum (1961), which the repo currently takes un-doubled.
+12. Treat this as blocking only the thrust-drift-thrust outer loop (`low_thrust_drift.py`), not `gps_deployment.py`, which uses `algorithm_1` alone.
+
+### 4. The comparison — the deliverable
+
+13. Lay the impulsive payload-versus-deadline front (findings §6.6) over the low-thrust branch once it reaches its target orbit.
+14. Give the low-thrust side an inert-mass model too: `Isp` = 3000 s does not mean free payload, because the power system and PPU are heavy.
+15. Hold delivered payload fixed between the branches, not wet mass, or the comparison repeats the error findings §3 just corrected.
+
+### 5. Noise — not started
+
+16. Add injection dispersion and burn execution error; neither exists anywhere in the repo.
+17. Re-run slot assignment under dispersion: `linear_sum_assignment` is currently untested because even parking spacing makes every pair cost the same.
+
+### 6. Carried over from the impulsive branch
+
+18. Cite or measure `maneuver.INERT_FRACTION = 0.12`; every payload number in findings §3 and §6.6 scales directly with it.
+19. Replace the empirical `axis_offset` with a Brouwer mean-element transform, or define constellation targets in osculating elements at a stated argument of latitude.
+20. Widen the `a_D` search below 300 km altitude or state that the parking altitude is the binding constraint, since the optimum now sits on that bound.
+21. Reconcile Apa's analytic drift drag compensation with the 2.6x larger flown station-keeping, which is the term that should have produced an interior `a_D`.

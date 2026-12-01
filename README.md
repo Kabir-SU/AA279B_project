@@ -146,18 +146,23 @@ Then: `python -m scenarios.my_scenario`.
 - **Atmosphere**: Vallado Table 8-4 piecewise exponential, 0-1000 km. Returns zero above.
 - **Drag**: `a = -½ρ(C_dA/m)|v_rel|v_rel` with `v_rel = v − ω_⊕ × r` (toggle via `earth_rotation=False`).
 - **Walker**: standard T/P/F — RAAN spacing 360°/P, in-plane spacing 360°/(T/P), inter-plane phase F·360°/T.
+- Gauss-variational feedback steering
 
-## Notes
-- Impulsive deployment
-- Impulsive deployment with noise
-- Low-thrust Orbit Change
-- Low-thrust Orbit Change with noise
-- Comparison
+## Status
+
+| Workstream | State |
+|---|---|
+| Impulsive deployment | Working, propagator-validated on all six planes |
+| Impulsive deployment with noise | Not started |
+| Low-thrust orbit change | Implemented, **not working**: runs end at e ~ 0.13 and 130 deg of phase error |
+| Low-thrust orbit change with noise | Not started |
+| Comparison | Blocked on the low-thrust branch reaching its target orbit |
+
+Next steps are one line each in
+[docs/low_thrust_constellation_research.md § Next branch](docs/low_thrust_constellation_research.md#next-branch-work-items).
+Findings and provenance for the impulsive branch are in
+[docs/impulsive_deployment_findings.md](docs/impulsive_deployment_findings.md).
 
 ## Out of scope (deferred)
 
 SRP, third-body (Moon/Sun), tesseral harmonics beyond J2, NRLMSISE-00 atmosphere, variational / sensitivity propagation.
-
-Low-thrust actuation is *not* deferred: `planner.py` drives `scenarios/gps_deployment.py`,
-`scenarios/low_thrust_drift.py` and the two SSO scenarios.
-
