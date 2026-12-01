@@ -23,17 +23,25 @@ from constants import (
 
 
 def density(h_km):
-    """Piecewise-exponential atmospheric density [kg/m^3]. Zero above 1000 km."""
+    """Piecewise-exponential atmospheric density [kg/m^3]. Zero above 1000 km.
+
+    Below the surface the sea-level value is held rather than returning zero.
+    A trajectory that gets there is already unphysical, but zero drag lets it
+    coast through the planet unperturbed and finish looking like an orbit;
+    holding the density makes it decay instead, so the failure is visible.
+    Pass `min_altitude` to Simulator.propagate to stop cleanly before this.
+    """
     h = np.asarray(h_km, dtype=float)
+    clamped = np.maximum(h, 0.0)
     idx = np.clip(
-        np.searchsorted(ATMOSPHERE_H0, h, side="right") - 1,
+        np.searchsorted(ATMOSPHERE_H0, clamped, side="right") - 1,
         0,
         len(ATMOSPHERE_H0) - 1,
     )
     rho = ATMOSPHERE_RHO0[idx] * np.exp(
-        -(h - ATMOSPHERE_H0[idx]) / ATMOSPHERE_H_SCALE[idx]
+        -(clamped - ATMOSPHERE_H0[idx]) / ATMOSPHERE_H_SCALE[idx]
     )
-    return np.where((h >= 0.0) & (h < ATMOSPHERE_MAX_ALT), rho, 0.0)
+    return np.where(clamped < ATMOSPHERE_MAX_ALT, rho, 0.0)
 
 
 def accelerations(t, flat_state, cda, use_j2, use_drag, earth_rotation, satellites):

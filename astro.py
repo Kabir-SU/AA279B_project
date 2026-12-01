@@ -127,7 +127,15 @@ def j2_reference(elements, times, epoch=0.0):
 
 
 def solve_kepler(M, e, eps=1e-12, max_iter=50):
-    """Newton-Raphson solve of Kepler's equation E - e sin E = M."""
+    """Newton-Raphson solve of Kepler's equation E - e sin E = M.
+
+    Scalar only, and elliptic only: the convergence test is `abs(dE) < eps`,
+    which an array makes ambiguous, and the equation itself assumes e < 1.
+    """
+    if np.ndim(M) or np.ndim(e):
+        raise TypeError("solve_kepler is scalar only; loop or vectorize outside.")
+    if not 0.0 <= e < 1.0:
+        raise ValueError(f"Kepler's equation needs 0 <= e < 1; got e={e}.")
     M = wrap_to_2pi(M)
     E = M if e < 0.8 else np.pi
     for _ in range(max_iter):
@@ -184,6 +192,10 @@ def cart_to_coe(r_vec, v_vec, mu, tol=1e-10):
       - circular (e < tol): M becomes the argument of latitude
       - equatorial (|n_vec| < tol): raan is set to 0, arg_peri becomes longitude of periapsis
       - circular + equatorial: M becomes the true longitude
+
+    Elliptic only. The mean anomaly comes from E - e sin E, which is not the
+    parabolic or hyperbolic relation, so e >= 1 raises rather than returning a
+    number that looks like an element set.
     """
     r = np.linalg.norm(r_vec)
     v = np.linalg.norm(v_vec)
@@ -195,6 +207,11 @@ def cart_to_coe(r_vec, v_vec, mu, tol=1e-10):
 
     e_vec = np.cross(v_vec, h_vec) / mu - r_vec / r
     e = np.linalg.norm(e_vec)
+    if e >= 1.0:
+        raise ValueError(
+            f"cart_to_coe is elliptic only; this state has e = {e:.6f}. "
+            "Check for a burn that over-shot or an unstable integration."
+        )
 
     xi = 0.5 * v**2 - mu / r
     a = -mu / (2.0 * xi)

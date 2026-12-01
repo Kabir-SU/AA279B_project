@@ -564,8 +564,15 @@ def transfer_burns(
                     normal_signs[k] * speed_after * np.sin(turn),
                 ]
             )
-            # Guard against a geometry/sign slip silently changing the plan's cost.
-            if abs(np.linalg.norm(dv) - dv_magnitude) > 1e-9 * max(dv_magnitude, 1.0):
+            # Guard against a geometry/sign slip silently changing the plan's
+            # cost. The absolute floor matters: a degenerate transfer between
+            # equal radii with a near-zero plane change has burns of a few
+            # tens of micrometres per second built from differences of
+            # kilometres per second, so a purely relative test fails on
+            # rounding. A real sign slip is of order the burn itself, so a
+            # 1 mm/s floor still catches everything worth catching.
+            tolerance = max(1e-9 * dv_magnitude, 1e-6)
+            if abs(np.linalg.norm(dv) - dv_magnitude) > tolerance:
                 raise ValueError(
                     f"Burn {k} magnitude {np.linalg.norm(dv):.9f} does not match the "
                     f"planned {dv_magnitude:.9f} km/s."

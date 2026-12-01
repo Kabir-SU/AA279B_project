@@ -20,6 +20,7 @@ TARGET_A = R_EARTH + 600
 TARGET_I = np.arccos(
     -SUN_RATE / (1.5 * J2 * np.sqrt(MU_EARTH / TARGET_A**3) * (R_EARTH / TARGET_A) ** 2)
 )
+NSTEPS = 2000
 
 
 def sun_vector(t):
@@ -65,24 +66,43 @@ def build(eclipses=True):
     )
     r, v = rotation @ r, rotation @ v
     sunlight = make_w_ecl(sun_vector) if eclipses else lambda *args: 1.0
-    dv, duration, _dn, profile = algorithm_1(
-        0,
-        R_EARTH + 300,
-        TARGET_A,
-        INITIAL_I,
-        TARGET_I,
-        np.pi / 2,
-        500,
-        3000,
-        1.0,
-        2.418e-11 * 1e9 * np.exp(300 / 53.628),
-        53.628,
-        2.2,
-        5e-6,
-        300,
-        sunlight,
-        return_details=True,
+    initial_node = np.pi / 2
+    # Choose the launch time so the plane is dawn-dusk when the transfer ends,
+    # not when it starts: the orbit's own nodal drift runs from zero at the
+    # polar injection to the sun-synchronous rate at the target.
+    for _ in range(6):
+        dv, duration, _dn, profile = algorithm_1(
+            0,
+            R_EARTH + 300,
+            TARGET_A,
+            INITIAL_I,
+            TARGET_I,
+            initial_node,
+            500,
+            3000,
+            1.0,
+            2.418e-11 * 1e9 * np.exp(300 / 53.628),
+            53.628,
+            2.2,
+            5e-6,
+            300,
+            sunlight,
+            return_details=True,
+        )
+        corrected = np.pi / 2 + SUN_RATE * duration - _dn
+        if abs(wrap_to_pi(corrected - initial_node)) < 1e-8:
+            break
+        initial_node = corrected
+    # Re-point the site so the insertion happens on the chosen plane.
+    angle = profile["Omega"][0] - cart_to_coe(r, v, MU_EARTH)[3]
+    rotation = np.array(
+        [
+            [np.cos(angle), -np.sin(angle), 0],
+            [np.sin(angle), np.cos(angle), 0],
+            [0, 0, 1],
+        ]
     )
+    r, v = rotation @ r, rotation @ v
 
     def command(t, state):
         radial = state[:3] / np.linalg.norm(state[:3])
@@ -126,10 +146,18 @@ def run(show=True, eclipses=True):
     )
     sim = Simulator([sat], perturbations=("J2", "drag"), rtol=1e-9, atol=1e-11)
     times, states = sim.propagate(
-        (0, duration), t_eval=np.linspace(0, duration, 2000), max_step=120
+        (0, duration),
+        t_eval=np.linspace(0, duration, NSTEPS),
+        max_step=120,
+        min_altitude=120,
     )
+    if times[-1] < duration:
+        print(
+            f"Stopped at 120 km altitude after {times[-1] / DAY_TO_SEC:.3f} days; "
+            "SSO not reached."
+        )
     final = cart_to_coe(states[0, :3, -1], states[0, 3:6, -1], MU_EARTH)
-    target_node = np.pi / 2 + SUN_RATE * duration
+    target_node = np.pi / 2 + SUN_RATE * times[-1]
     target = (TARGET_A, 0, TARGET_I, target_node, 0, 0)
     # No along-track slot requirement: mark the nearest phase on the target circle.
     p, _ = coe_to_cart(target, MU_EARTH)

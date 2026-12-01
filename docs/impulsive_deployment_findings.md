@@ -137,6 +137,13 @@ The implemented two-burn phasing (`deployment.plan_phasing`) agrees with the
 standard analytic two-impulse cost $2\hat a\,\Delta\theta/(3\Delta t)$ to four
 significant figures across $\Delta\theta \in [0.1°, 180°]$.
 
+> This agreement only became true after the audit. The maneuver used to time
+> its drift on an integer number of *target* revolutions, which ends away from
+> the apsis the opening burn created; the closing burn then circularized at
+> the wrong radius, costing 4% too little at 45° and leaving eccentricity
+> behind. `plan_phasing` now closes on an integer number of *phasing* orbit
+> revolutions. See the Audit section.
+
 **Discrepancy worth resolving:** Apa Eq. (15) is **exactly 2×** that value
 (ratio 2.000 measured at six $(\Delta\theta, \Delta t)$ combinations). Either
 Eq. (15) counts a round trip, or uses a different $\Delta t_{RV}$ convention, or
@@ -278,10 +285,19 @@ Hohmann, phasing allowed, J2 + drag throughout, 8.8 s runtime.
 |---|---|
 | Deployment complete | **4.97 days** |
 | Worst RAAN error | **0.066°** |
-| Worst slot phase error | **0.187°** |
-| Δv per satellite | 5148.3 m/s |
+| Worst slot phase error | **0.131°** |
+| Δv per satellite | 5147.1 m/s |
 | Bare transfer | 5139.4 m/s |
-| Overhead for RAAN + phasing | **8.9 m/s (0.17%)** |
+| Overhead for RAAN + phasing | **7.7 m/s (0.15%)** |
+
+The worst phase error was **0.187°** before the phasing closure fix, and it
+was that bug rather than a property of impulsive deployment: ten of the
+twenty-four satellites finished outside the 0.05° tolerance while every plan
+recorded `slot_error = 0.0`. Twenty-two of twenty-four now land inside
+**0.01°**. The two that do not (0.107° and 0.131°) take *no* phasing at all —
+they arrive inside tolerance, then drift for the remaining 4.6 days on the
+residual osculating/mean axis error of open item 3, which is a different
+defect and still open.
 
 Single-satellite accuracy after full calibration: mean altitude error 0.02 km,
 e = 1×10⁻⁵, inclination 55.000°, RAAN +0.001°, phase −0.008°. Held for 30 days
@@ -356,15 +372,15 @@ $a_D \in [300, 2500]$ km altitude, $i_D \in [20°, 60°]$):
 
 | Plane | ΔΩ | a_D alt | i_D | Δv (drift) | ToF | Δv (direct) |
 |---|---|---|---|---|---|---|
-| p0 | 0° | 376 km | 28.42° | 4009.5 | 50.6 d | 3985.9 |
-| p1 | 60° | 376 km | 28.42° | 4008.7 | 42.2 d | 4739.2 |
-| p2 | 120° | 376 km | 28.42° | 4007.8 | 33.8 d | 5858.8 |
-| p3 | 180° | 376 km | 28.42° | 4006.9 | 25.4 d | 6319.0 |
-| p4 | 240° | 376 km | 28.42° | 4006.1 | 16.9 d | 5858.8 |
-| p5 | 300° | 300 km | 28.42° | 4002.7 | 8.2 d | 4739.2 |
+| p0 | 0° | 343 km | 28.55° | 4002.6 | 49.8 d | 3985.9 |
+| p1 | 60° | 304 km | 28.50° | 3999.9 | 41.3 d | 4739.2 |
+| p2 | 120° | 304 km | 28.50° | 3998.0 | 32.8 d | 5858.8 |
+| p3 | 180° | 304 km | 28.50° | 3996.1 | 24.4 d | 6319.0 |
+| p4 | 240° | 304 km | 28.50° | 3994.3 | 16.3 d | 5858.8 |
+| p5 | 300° | 304 km | 28.50° | 3992.4 | 8.2 d | 4739.2 |
 
-**24-satellite total: 96.17 km/s over 50.6 days, against 126.00 km/s in hours
-for direct transfers — the drift architecture saves 23.7%.**
+**24-satellite total: 95.9 km/s over 49.8 days, against 126.00 km/s in hours
+for direct transfers — the drift architecture saves 23.9%.**
 
 Two sub-results:
 
@@ -372,10 +388,18 @@ Two sub-results:
   Every plane selects $i_D \approx 28.42°$, the parking inclination: nodal drift
   scales with $\cos i$, so staying low drifts fastest *and* costs nothing. Doing
   the full Apa two-parameter optimization proves this instead of asserting it.
-- **$a_D \approx 376$ km, not 300 km.** Raising slightly cuts drag
-  exponentially while barely slowing the drift. This optimum only exists because
-  Apa's drift-phase drag compensation is carried in the cost.
-- **Δv is nearly constant at ~4007 m/s across all six planes.** Once drift
+- ~~**$a_D \approx 376$ km, not 300 km.**~~ **Withdrawn.** That interior
+  optimum was an artefact of grid resolution: 30 points across
+  300-2500 km altitude puts a sample at exactly 375.9 km, and the scan had no
+  local refinement. `impulsive_planner.optimize_drift_orbit` now carries the
+  same Nelder-Mead polish `planner.optimize_drift_orbit` always had, and the
+  minimum goes to **303.7 km, against the 300 km lower bound**. Grid-only
+  still returns 375.9 km, which is how the artefact was identified.
+
+  The correction matters more than the 72 km: it moves this case from the
+  *interior* column of the §7.4 contrast table to the *boundary* column,
+  alongside Apa's own. Drag does not buy an interior $a_D$ here after all.
+- **Δv is nearly constant at ~3996 m/s across all six planes.** Once drift
   supplies the alignment, every transfer is the same 26.5° plane change, and
   RAAN becomes a pure time cost.
 
@@ -421,12 +445,17 @@ plane), flown under J2 + drag with explicit station-keeping during the drift.
 
 Four things this run establishes:
 
-- **The drift phase is predictable.** Departure lands within 0.012 days of the
-  plan over a 25-day drift, and the station-kept orbit holds its altitude, so
+- **The drift phase is predictable.** Departure lands within 0.013 days of the
+  plan over a 24-day drift, and the station-kept orbit holds its altitude, so
   the RAAN-matching drift time transfers from the secular model to the
-  propagator essentially intact.
+  propagator essentially intact. The earlier version of this bullet compared
+  the flown departure against `drift.tof`, which is the *total* time of flight
+  and so one insertion leg (2.96 h) later than the planned departure. The
+  agreement was real but the quantity was wrong; it is now anchored on
+  `tof - Delta_t_3`.
 - **Apa's analytic drag compensation underestimates flown station-keeping by
-  about 5×** (2.6 against 13.7 m/s). The gap is *not* a flaw in the formula,
+  about 2.6×** (9.6 against 25.0 m/s; it was 5× at the old 376 km drift
+  orbit, where both numbers were smaller). The gap is *not* a flaw in the formula,
   which correctly gives the instantaneous drag deceleration: the flown orbit
   carries e ≈ 1.7e-3 left over from the raise, so drag acts at a perigee some
   8 km below the mean altitude, and the finite station-keeping cadence lets
@@ -440,11 +469,19 @@ Four things this run establishes:
   the burn choice. `maneuver.target_energy` adds energy along the velocity
   instead. A reminder that a station-keeping budget can be dominated by how
   the burn is specified rather than by the perturbation.
-- **The calibration is not yet wired into this scenario.** The 81.7 km altitude
-  deficit and the +0.095° RAAN error are precisely the J2 apogee droop and
-  transfer nodal regression of §4, which `deployment.calibrate_transfer`
-  already removes in the equatorial scenario (to 0.02 km and 0.001°). Applying
-  it here is mechanical and is the immediate next step.
+- **Both branches are now calibrated.** `calibrate_transfer` was wired into
+  the drift path first; the direct path kept flying the raw patched two-body
+  plan until the audit, so `--plane 0`, which chooses direct, still landed
+  83.7 km low with +0.083° of RAAN error -- exactly the J2 apogee droop and
+  transfer nodal regression of §4. It now reaches 20201.7 km osculating
+  (20200.0 km mean) and -0.018°.
+- **`i_D` is now actually flown.** The raise used
+  `hohmann_split(PARKING_A, a_D, 0.0)`, so only the optimizer's `a_D` reached
+  the propagator and the drift orbit stayed at the parking inclination. At a
+  0.08° discrepancy and a 0.0014% nodal-rate error that read as a clean
+  validation, but it validated half of Apa's Problem 2 -- while §6.3's
+  headline sub-result is precisely that the inclination is optimized rather
+  than assumed. The second raise burn now targets `i_D` directly.
 
 ### 6.6 The Pareto front **[M]**
 
@@ -453,24 +490,38 @@ Four things this run establishes:
 cheaper of a direct transfer and Apa's drift maneuver, priced complete with the
 slot phasing its arrival time forces.
 
-| Deadline | Total Δv | Per sat | Last arrival | Propellant | Dry mass | Planes |
-|---|---|---|---|---|---|---|
-| 1 d | 149.85 km/s | 6244 m/s | 0.12 d | 1487 kg | 143 kg | `......` |
-| 5 d | 128.59 km/s | 5358 m/s | 0.12 d | 1422 kg | 208 kg | `......` |
-| 10 d | 125.37 km/s | 5224 m/s | 8.20 d | 1417 kg | 213 kg | `.....D` |
-| 20 d | 116.86 km/s | 4869 m/s | 16.93 d | 1415 kg | 215 kg | `....DD` |
-| 25 d | 110.98 km/s | 4624 m/s | 24.36 d | 1380 kg | 250 kg | `...DDD` |
-| 35 d | 101.44 km/s | 4227 m/s | 33.76 d | 1272 kg | 358 kg | `..DDDD` |
-| 45 d | 97.29 km/s | 4054 m/s | 42.17 d | 1212 kg | 418 kg | `.DDDDD` |
-| 60 d | **96.43 km/s** | 4018 m/s | 42.17 d | 1181 kg | **449 kg** | `.DDDDD` |
+| Deadline | Total Δv | Per sat | Last arrival | Complete | Propellant | Dry mass | Planes |
+|---|---|---|---|---|---|---|---|
+| 1 d | 136.54 km/s | 5689 m/s | 0.12 d | 1.00 d | 1465 kg | 165 kg | `......` |
+| 5 d | 127.63 km/s | 5318 m/s | 0.12 d | 4.99 d | 1422 kg | 208 kg | `......` |
+| 10 d | 124.47 km/s | 5186 m/s | 8.20 d | 9.98 d | 1417 kg | 213 kg | `.....D` |
+| 20 d | 116.30 km/s | 4846 m/s | 16.29 d | 19.96 d | 1415 kg | 215 kg | `....DD` |
+| 25 d | 115.98 km/s | 4832 m/s | 16.29 d | 24.95 d | 1414 kg | 216 kg | `....DD` |
+| 35 d | 99.82 km/s | 4159 m/s | 32.82 d | 34.94 d | 1272 kg | 358 kg | `..DDDD` |
+| 45 d | 96.52 km/s | 4022 m/s | 41.27 d | 44.99 d | 1202 kg | 428 kg | `.DDDDD` |
+| 60 d | **96.08 km/s** | 4004 m/s | 41.27 d | 59.99 d | 1179 kg | **451 kg** | `.DDDDD` |
+
+Three corrections separate this from the table first published here. Slot
+separations were taken the long way round, so a satellite bound for the 270°
+slot was charged to drift 270° forward rather than 90° back -- a flat ~50%
+overcount of in-plane phasing, worth 8 km/s at the tight end. The revolution
+count was sized on the target's period, letting phasing run past the deadline
+it was supposed to respect. And `last arrival` was the final *insertion*, not
+the epoch the constellation is on station; `complete` is the honest number and
+is up to 18 days later.
+
+`propellant` and `dry mass` describe **one** satellite of 1630 kg wet, the
+worst case of transfer plus slot phasing. The earlier text read them as per
+satellite while the row header said one launch carried all 24, which cannot
+both be true; open item 2 is the same problem arriving from another direction.
 
 `.` = direct transfer, `D` = drift maneuver, planes 0 through 5.
 
 Reading the front:
 
 - **Deployment time buys delivered mass.** Dry mass per satellite rises from
-  143 kg to 449 kg — a factor of 3.1 — as the deadline relaxes from 1 to 60
-  days. Total Δv falls 36%.
+  165 kg to 451 kg — a factor of 2.7 — as the deadline relaxes from 1 to 60
+  days. Total Δv falls 30%.
 - **Planes convert one at a time.** As the deadline relaxes each plane
   independently crosses over from direct to drift, in order of how much RAAN it
   needs. The deployment time is set by whichever plane converts last.
@@ -478,8 +529,8 @@ Reading the front:
   costs 3986 m/s in hours; drifting would take a full 360° of relative
   precession to save nothing (§6.4).
 - **Plane 1 is the critical path.** Needing 300° of *retrograde* relative
-  drift, it fixes the 42.17 d floor on the fully-drifted deployment, even
-  though its RAAN offset is only 60°.
+  drift, it fixes the 41.27 d insertion floor on the fully-drifted deployment,
+  even though its RAAN offset is only 60°.
 - **Pricing phasing inside the plane decision matters.** Choosing each plane on
   transfer Δv alone made the front non-monotonic (102.17 km/s at 40 days
   against 101.44 at 35), because a later arrival leaves less of the deadline
@@ -532,8 +583,20 @@ reported 1.8 h becomes about 70 s.
 | Total propellant | 139.90 kg | 119.3 kg | **+17.3%** |
 | Total ToF | 1259.8 d | 1437.6 d | **−12.4%** |
 
-(Grid-only, 1° in `i_D`. With Nelder-Mead polish the per-leg costs fall sharply
-— leg 2 from 330.5 to 84.2 m/s — but the sequence then dead-ends, see §7.4.)
+Grid-only, 1° in `i_D`:
+`python -m scenarios.apa_reproduction --no-polish`. With the Nelder-Mead
+polish the per-leg costs fall sharply — leg 2 from 330.5 to 84.2 m/s — but
+the sequence then dead-ends, see §7.4.
+
+> The `--no-polish` flag exists because of this table. The polish had become
+> unconditional, so the command printed at the head of §7 dead-ended at leg 11
+> and produced no totals at all — the numbers above were not reproducible from
+> the committed code. `planner.optimize_drift_orbit` now takes `polish`, and
+> the dead-end path reports its partial totals and why it stopped instead of
+> returning `None` silently. The default grid is also `(20, 181)` now: the
+> old `(25, 15)` default is a 12.9° scan in `i_D` against a feasible pocket
+> about 1.4° wide, so the documented default invocation found nothing on
+> leg 1.
 
 ### 7.3 The optimizer was badly under-converged, and that was not the cause **[M]**
 
@@ -614,6 +677,41 @@ yields boundary solutions where the paper's yields interior ones."*
 
 ---
 
+## Audit
+
+Three independent reads of `docs/` and all twenty-one modules, recorded in
+`FIX.md` and `FIX2.md`, found nine defects and a set of robustness gaps. What
+changed, and what it moved:
+
+| Defect | Effect on published numbers |
+|---|---|
+| Phasing drift timed on the target's period, so the closing burn fired off-apsis | §5 worst slot phase 0.187° -> 0.131°; ten of twenty-four satellites were outside the 0.05° tolerance with `slot_error` reported as 0.0 |
+| Slot separations never wrapped to ±π, charging 270° forward instead of 90° back | §6.6 total Δv at 1 d: 149.85 -> 136.54 km/s |
+| Phasing revolutions sized on the target period, overrunning the deadline | §6.6 gained a `complete` column; deployment finishes up to 18 d after `last arrival` |
+| `impulsive_planner.optimize_drift_orbit` was grid-only while its twin had a polish | §6.3 `a_D` 376 -> 304 km; the "interior optimum" sub-result is **withdrawn** as a grid artefact |
+| `gps_impulsive_drift` flew `a_D` but discarded the optimiser's `i_D` | §6.5 now validates both halves of Apa's Problem 2 |
+| Direct branch of `gps_impulsive_drift` never calibrated | `--plane 0` 83.7 km low, +0.083° RAAN -> 0.0 km, -0.018° |
+| Departure anchored on total ToF rather than planned departure | §6.5 bullet measured the wrong quantity |
+| `_leg_node_drift` used `min(i_i, i_f)`, wrong for inclination-lowering legs | latent; 38% error on a 55° -> 28.5° transfer |
+| `apa_reproduction`'s documented invocation dead-ended with no verdict | §7.2 reproducible again via `--no-polish` |
+
+Robustness gaps closed alongside: a burn stranded at the propagation horizon
+now raises instead of vanishing; `Thruster.min_thrust` is enforced as a
+deadband rather than stored and ignored; `walker()` validates `F`;
+`Satellite` rejects a `thrust_command` without a thruster and dry mass;
+`planner.algorithm_1` raises when drag beats thrust instead of returning a
+negative duration; `cart_to_coe` and `solve_kepler` reject the non-elliptic
+states they silently mishandled; sub-surface density holds at the sea-level
+value so a decayed orbit decays rather than coasting through the planet; an
+infeasible spacecraft/slot pair is priced out of the assignment instead of
+aborting it; and a phasing orbit whose free apsis would hit the ground is
+rejected rather than quoted as a Pareto point.
+
+`tests/` now holds 65 assertions covering all of the above. `example.py`
+remains a printed demonstration; the enforced checks live in the suite.
+
+---
+
 ## Reading to add
 
 To cite §3 properly. None of these are in `papers/` yet.
@@ -648,28 +746,43 @@ reference across this literature and the codebase.
    osculating elements at a specified argument of latitude. The current
    `axis_offset` is a single calibrated scalar and assumes the offset is
    constant around the orbit. §4.
-4. ~~Wire `calibrate_transfer` into `gps_impulsive_drift.py`.~~ **Done.** Mean
-   altitude error 81.7 km -> 0.30 km, inclination 54.9996 deg, RAAN +0.0189 deg,
-   inside the 0.05 deg tolerance.
+4. ~~Wire `calibrate_transfer` into `gps_impulsive_drift.py`.~~ **Done, both
+   branches.** It was wired into the drift path only; the direct path, which
+   `--plane 0` selects, still flew the uncalibrated plan and landed 83.7 km
+   low. Drift path: 0.51 km mean altitude error, RAAN +0.0244 deg. Direct
+   path: 0.0 km mean, RAAN -0.018 deg.
 5. **Drift-orbit eccentricity accepted, not fixed** (§6.5). Flown
-   station-keeping is ~5x the analytic drag compensation because drag acts at a
-   perigee ~8 km below the mean altitude. Small in absolute terms (13.7 m/s on
-   4007) but it scales with drift duration.
+   station-keeping is ~2.6x the analytic drag compensation because drag acts at
+   a perigee below the mean altitude. Small in absolute terms (25.0 m/s on
+   3996) but it scales with drift duration. See also item 13.
 6. **Launch-count trade.** Compare one 24-satellite launch against 2, 4 or 6
    smaller launches, where extra launches buy RAAN for free through launch
    timing. Needs a launch-cost model on top of the delta-v model: if a
    6-satellite launch costs less than a quarter of a 24-satellite launch,
    fewer-but-more launches may win outright.
-7. **No deadline-sweep script in the repo.** The Pareto (2 d → +52 m/s,
-   10 d → +0.3 m/s) exists only in ad-hoc runs. This is the natural artifact for
-   comparing against low thrust.
+7. ~~No deadline-sweep script in the repo.~~ **Done.**
+   `scenarios/impulsive_pareto.py` is that sweep, and §6.6 is its output.
 8. **Assignment is underexercised.** With satellites evenly spread in parking,
    per-pair costs are nearly identical, so the `linear_sum_assignment` in
    `plan_constellation` has little to choose between. It will matter with a
    realistic injection dispersion.
-9. **Propagator-validate more than one plane.** §6.6 is planner-level; §6.5
-   validates plane 3 only. A direct-transfer plane and a short-drift plane
-   should be flown too before the front is quoted as verified end to end.
+9. ~~Propagator-validate more than one plane.~~ **Done.** All six are flown
+   under J2 + drag, every one inside the 0.05 deg RAAN tolerance and 0.8 km
+   of mean altitude:
+
+   | Plane | Mode | Mean altitude | RAAN error |
+   |---|---|---|---|
+   | 0 | direct | 20200.00 km | -0.0178° |
+   | 1 | drift | 20199.24 km | +0.0335° |
+   | 2 | drift | 20199.84 km | +0.0116° |
+   | 3 | drift | 20199.49 km | +0.0244° |
+   | 4 | drift | 20199.75 km | +0.0143° |
+   | 5 | drift | 20199.53 km | +0.0222° |
+
+   Flying plane 0 is what exposed the uncalibrated direct branch of item 4,
+   and plane 5 is what exposed a degenerate raise when `a_D` lands on the
+   parking radius. §6.6 remains planner-level, but every plane in it now has
+   a propagated counterpart.
 10. **Compare against low thrust.** §6.6 is the curve to lay over the
    low-thrust branch. That branch is not ready: its run still ends at e = 0.15,
    i = 50.7 deg and 141 deg of phase error from open-loop Edelbaum steering
@@ -678,7 +791,20 @@ reference across this literature and the codebase.
    6.1 to find why its per-leg times sit below the cap when the formulation
    implemented here pins them to it. Until that is settled `planner.py` is
    unvalidated, and every low-thrust number in this repository rests on it.
-12. **Note that validating `planner.py` would not fix the low-thrust branch.**
+12. **The drift-orbit optimum sits on the `a_D` lower bound.** With the
+   polish in place (§6.3) every plane selects 300-343 km, the bottom of the
+   search interval, so the bound is doing the choosing. Either widen it below
+   300 km until an interior minimum appears, or state that the parking
+   altitude is the constraint. The same question §7.4 asks of Apa's ToF cap.
+
+13. **Apa's drag compensation is now 2.6x low, and the gap moved with the
+   optimum.** At 376 km it was 2.6 against 13.7 m/s; at 304 km it is 9.6
+   against 25.0. The planner minimizes a cost that understates drift-phase
+   station-keeping, which is precisely the term that should push `a_D` up, so
+   items 12 and 13 are the same question: the analytic model is too weak to
+   locate the interior optimum it implies.
+
+14. **Note that validating `planner.py` would not fix the low-thrust branch.**
    Both sides of that comparison are the same averaged, quasi-circular model,
    which has no eccentricity state to get wrong. Kluever says as much: the
    Edelbaum solution "does not accurately predict the eccentricity history".

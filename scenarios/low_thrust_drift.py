@@ -34,8 +34,8 @@ def run(show=True):
         "rho_0": rho_0,
         "H_0": scale_height,
         "C_D": 2.2,
-        "S": 5e-6,
-        "N": 200,  # area [km^2]
+        "S": 5e-6,  # area [km^2]
+        "N": 200,  # discretization points
     }
 
     # Fixed Sun direction is an illustrative geometry, not a solar ephemeris.

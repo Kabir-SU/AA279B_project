@@ -17,6 +17,9 @@ pip install -r requirements.txt
 From the repo root:
 
 ```bash
+# Enforced checks (fast).
+python -m pytest
+
 # Verification suite: two-body closure, J2 nodal regression, drag decay,
 # Walker geometry, vectorization scaling.
 python -m example
@@ -127,13 +130,18 @@ Then: `python -m scenarios.my_scenario`.
 | `sim.py` | `Satellite`, `walker()`, `Simulator.propagate()` |
 | `maneuver.py` | Impulsive burns, targeted burn commands, Hohmann/bielliptic plane-split transfers |
 | `deployment.py` | Walker slots, departure/phasing optimization, transfer calibration, slot assignment |
+| `planner.py` | Averaged low-thrust planning: Edelbaum powered arcs, Apa Algorithms 1-2, drift-orbit optimization |
+| `impulsive_planner.py` | Impulsive mirror of `planner.py`, same architecture with patched-conic arcs |
 | `plots.py` | `plot_trajectories_3d`, `plot_elements`, `plot_altitude`, `plot_ground_tracks`, `summary()` |
-| `example.py` | Verification suite |
+| `example.py` | Printed verification demos (the enforced checks live in `tests/`) |
+| `tests/` | pytest suite: element conversions, propagator, transfers, phasing closure |
 | `scenarios/` | One script per scenario; outputs land in `scenarios/plots/` |
 
 ## Model notes
 
-- **Integrator**: `scipy.integrate.solve_ivp` with DOP853, `rtol=atol=1e-12`.
+- **Integrator**: `scipy.integrate.solve_ivp` with DOP853. `Simulator` defaults to
+  `rtol=atol=1e-12`; the scenarios override this to 1e-9/1e-11 or looser, since a
+  multi-day 24-satellite run at 1e-12 costs far more than its accuracy is worth.
 - **J2**: Vallado closed-form perturbing acceleration (Eq. 8-37).
 - **Atmosphere**: Vallado Table 8-4 piecewise exponential, 0-1000 km. Returns zero above.
 - **Drag**: `a = -½ρ(C_dA/m)|v_rel|v_rel` with `v_rel = v − ω_⊕ × r` (toggle via `earth_rotation=False`).
@@ -148,5 +156,8 @@ Then: `python -m scenarios.my_scenario`.
 
 ## Out of scope (deferred)
 
-SRP, third-body (Moon/Sun), tesseral harmonics beyond J2, NRLMSISE-00 atmosphere, low-thrust actuation, variational / sensitivity propagation.
+SRP, third-body (Moon/Sun), tesseral harmonics beyond J2, NRLMSISE-00 atmosphere, variational / sensitivity propagation.
+
+Low-thrust actuation is *not* deferred: `planner.py` drives `scenarios/gps_deployment.py`,
+`scenarios/low_thrust_drift.py` and the two SSO scenarios.
 

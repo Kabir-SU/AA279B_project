@@ -214,7 +214,12 @@ def build(mode="one", deadline_days=5.0, wait_only=False, kind="hohmann", isp=IS
 
 
 def run(
-    mode="one", show=True, deadline_days=5.0, wait_only=False, kind="hohmann", isp=ISP
+    mode="one",
+    show=True,
+    deadline_days=5.0,
+    wait_only=False,
+    kind="hohmann",
+    isp=ISP,
 ):
     sats, plans, transfer, calibration = build(
         mode, deadline_days, wait_only, kind, isp

@@ -1,6 +1,7 @@
 """Reproduce Apa et al.'s test case 1 to validate planner.py against the paper.
 
-Run: python -m scenarios.apa_reproduction
+Run: python -m scenarios.apa_reproduction            # grid + polish
+    python -m scenarios.apa_reproduction --no-polish  # grid only
 
 This checks whether planner.algorithm_1/algorithm_2 implement the published
 algorithms correctly, by re-walking the optimal visiting sequence the paper
@@ -102,7 +103,7 @@ def elements(index):
     return a, np.deg2rad(inc), np.deg2rad(raan)
 
 
-def run(eclipses=True, samples=(25, 15), verbose=True):
+def run(eclipses=True, samples=(20, 181), polish=True, verbose=True):
     w_ecl = make_w_ecl(sun_vector) if eclipses else (lambda *args: 1.0)
     time = 0.0
     mass = M_0
@@ -128,10 +129,24 @@ def run(eclipses=True, samples=(25, 15), verbose=True):
         a_D, i_D, delta_v, tof = optimize_drift_orbit(
             time, a_i, a_f, i_i, i_f, raan_i, mass, I_SP, T_MAX,
             RHO_0, H_0, C_D, S_REF, N_STEPS, raan_c, w_ecl,
-            TOF_MAX, A_D_BOUNDS, I_D_BOUNDS, samples=samples,
+            TOF_MAX, A_D_BOUNDS, I_D_BOUNDS, samples=samples, polish=polish,
         )
         if not np.isfinite(delta_v):
-            print(f"  leg {leg} ({source}->{target}): no feasible drift orbit")
+            # Still a result, and the one section 7.4 of the findings doc
+            # predicts: ten legs pinned to the 150 d cap consume the budget
+            # and leg 11 has nothing left. Report the partial totals rather
+            # than returning None and printing no verdict at all.
+            print(
+                f"\n  leg {leg} ({source}->{target}): no feasible drift orbit.\n"
+                f"  Stopped after {leg - 1} of {len(D_OPT) - 1} legs, having "
+                f"spent {spent:.2f} kg over {time / DAY_TO_SEC:.1f} d.\n"
+                f"  This is the boundary-optimum dead end of findings section "
+                f"7.4, not a crash: every leg takes the full {TOF_MAX / DAY_TO_SEC:.0f} d\n"
+                f"  cap, so the {REPORTED_TOF:.0f} d budget runs out early. Compare "
+                f"Apa's {REPORTED_MASS} kg / {REPORTED_TOF} d.\n"
+                f"  Run with --no-polish for the grid-only result that "
+                f"completes all eleven legs."
+            )
             return None
         new_mass = mass * np.exp(-delta_v * 1000.0 / (I_SP * G0))
         spent += mass - new_mass
@@ -166,9 +181,23 @@ def run(eclipses=True, samples=(25, 15), verbose=True):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-eclipses", action="store_true")
-    parser.add_argument("--samples", type=int, nargs=2, default=(25, 15))
+    parser.add_argument(
+        "--samples", type=int, nargs=2, default=(20, 181),
+        help="Grid resolution (a_D, i_D). The i_D feasible pocket is ~1.4 deg "
+             "wide, so a coarse scan finds nothing at all.",
+    )
+    parser.add_argument(
+        "--no-polish", action="store_true",
+        help="Grid only, skipping the Nelder-Mead polish. The polish drives "
+             "every leg onto the ToF cap (findings section 7.4); without it "
+             "the sequence completes.",
+    )
     args = parser.parse_args()
-    run(eclipses=not args.no_eclipses, samples=tuple(args.samples))
+    run(
+        eclipses=not args.no_eclipses,
+        samples=tuple(args.samples),
+        polish=not args.no_polish,
+    )
 
 
 if __name__ == "__main__":

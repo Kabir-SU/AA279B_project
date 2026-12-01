@@ -34,10 +34,15 @@ class Thruster:
             )
 
     def force(self, throttle):
-        """Clamp to 0-1"""
+        """Thrust [N] for a throttle in 0-1, below min_thrust the thruster is off.
+
+        A thruster with a minimum operating point cannot be commanded under it;
+        the honest model is a deadband, not a silent extrapolation toward zero.
+        min_thrust defaults to 0, which makes this a plain linear throttle.
+        """
         throttle = np.clip(throttle, 0, 1)
         force = throttle * self.max_thrust
-        return force
+        return force if force >= self.min_thrust else 0.0
 
 
 @dataclass
@@ -64,6 +69,24 @@ class Satellite:
     def __post_init__(self):
         self.r = np.asarray(self.r, dtype=float)
         self.v = np.asarray(self.v, dtype=float)
+        # Finite thrust needs all three of command, thruster and dry mass. Any
+        # one missing otherwise fails inside the integrator's right-hand side,
+        # where the traceback says nothing about which satellite is at fault.
+        if self.thrust_command is not None:
+            missing = [
+                name
+                for name, value in (
+                    ("thruster", self.thruster),
+                    ("dry_mass", self.dry_mass),
+                )
+                if value is None
+            ]
+            if missing:
+                raise ValueError(
+                    f"{self.name or 'satellite'} has a thrust_command but no "
+                    f"{' and no '.join(missing)}; finite thrust needs a "
+                    "thruster to size it and a dry_mass to stop it."
+                )
 
     @classmethod
     def from_elements(
@@ -101,7 +124,15 @@ def walker(T, P, F, a, e, inc_deg, mass, area, cd=2.2, arg_peri=0.0, raan0=0.0):
 
     Returns list[Satellite] of length T, ordered plane-major then satellite-in-plane.
     """
-    assert T % P == 0, f"T={T} must be divisible by P={P}"
+    if P < 1 or T < 1:
+        raise ValueError(f"Require T >= 1 and P >= 1; got T={T}, P={P}.")
+    if T % P:
+        raise ValueError(f"T={T} must be divisible by P={P}.")
+    if F != int(F) or not 0 <= F < P:
+        raise ValueError(
+            f"Walker phasing F must be an integer in [0, P); got F={F}, P={P}."
+        )
+    F = int(F)
     S = T // P
     inc = np.deg2rad(inc_deg)
     sats = []
@@ -129,7 +160,7 @@ class Simulator:
 
     def __init__(
         self,
-        satellites: list[Satellite],
+        satellites,
         perturbations=("J2", "drag"),
         earth_rotation=True,
         rtol=1e-12,
@@ -196,9 +227,17 @@ class Simulator:
         callbacks must stop their own thrust once their budget is spent.
 
         Satellites carrying `maneuvers` split the integration at each burn
-        epoch; burns are applied instantaneously between legs. Output samples
-        at a burn epoch hold the pre-burn state, so the velocity
-        discontinuity appears between that sample and the next.
+        epoch; burns are applied instantaneously between legs. With `t_eval`
+        given, output samples at a burn epoch hold the pre-burn state, so the
+        velocity discontinuity appears between that sample and the next; with
+        `t_eval=None` the solver chooses its own samples and the one at a seam
+        is post-burn.
+
+        Burns outside [t_span[0], t_span[1]) are not applied -- a burn in the
+        past is normal when propagating a later segment of a plan, but a burn
+        at exactly t_span[1] could never affect the output and is almost
+        always a horizon written as `(0, burns[-1].time)`, so it raises rather
+        than disappearing.
 
         Returns
         -------
@@ -207,6 +246,18 @@ class Simulator:
             ECI position [km], velocity [km/s], and mass [kg].
         """
         t_start, t_end = float(t_span[0]), float(t_span[1])
+        stranded = {
+            f"{sat.name or f'satellite {i}'}: '{burn.label or 'unlabelled'}'"
+            for i, sat in enumerate(self.satellites)
+            for burn in sat.maneuvers or []
+            if burn.time == t_end
+        }
+        if stranded:
+            raise ValueError(
+                f"Burn(s) scheduled at exactly the propagation end t={t_end:g} s "
+                f"could never be applied: {', '.join(sorted(stranded))}. Extend "
+                "t_span past the last burn."
+            )
         burn_times = sorted(
             {
                 float(burn.time)
@@ -283,6 +334,11 @@ class Simulator:
                 all_states.append(states)
             if stopped:  # A terminal event fired; later burns never happen.
                 break
+        if not all_times:
+            # Every leg was dropped as a handoff sample, so there is nothing to
+            # concatenate. Possible when t_eval asks for no point in t_span.
+            N = len(self.satellites)
+            return np.empty(0), np.empty((N, N_STATES, 0))
         return np.concatenate(all_times), np.concatenate(all_states, axis=2)
 
     def _initial_state(self):

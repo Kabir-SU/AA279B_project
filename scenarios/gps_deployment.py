@@ -13,7 +13,14 @@ import argparse
 from pathlib import Path
 
 import numpy as np
-from astro import cart_to_coe, coe_to_cart, j2_reference, wrap_to_pi
+from astro import (
+    cart_to_coe,
+    coe_to_cart,
+    j2_reference,
+    latitude_rate,
+    secular_rates,
+    wrap_to_pi,
+)
 from constants import DAY_TO_SEC, G0, J2, MU_EARTH, R_EARTH
 from planner import algorithm_1, circularization_weight, make_w_ecl
 from plots import finish_plots, plot_target_constellation, summary
@@ -26,9 +33,8 @@ NSTEPS = 10000
 
 
 def target_rates():
-    n = np.sqrt(MU_EARTH / GPS_A**3)
-    k = 0.75 * J2 * n * (R_EARTH / GPS_A) ** 2
-    return -2 * k * np.cos(GPS_I), n + k * (8 * np.cos(GPS_I) ** 2 - 2)
+    """Secular J2 node and argument-of-latitude rates of the target shell."""
+    return secular_rates(GPS_A, 0.0, GPS_I)[0], latitude_rate(GPS_A, GPS_I)
 
 
 def make_command(profile, eclipses=True, circularize=False, impulse_limited=False):
@@ -93,7 +99,11 @@ def check_sunlit_targets(targets, end):
 
 
 def build(
-    mode="one", eclipses=True, circularize=False, satellite=0, impulse_limited=False
+    mode="one",
+    eclipses=True,
+    circularize=False,
+    satellite=0,
+    impulse_limited=False,
 ):
     count = {"one": 1, "third": 8, "full": 24}[mode]
     indices = [satellite] if count == 1 else np.arange(0, 24, 24 // count)
@@ -183,7 +193,7 @@ def run(
     if plan_only:
         return sats, profiles, targets
     if days is not None:
-        end = max(end, days * DAY_TO_SEC)
+        end = min(end, days * DAY_TO_SEC)
     if impulse_limited:
         end = max_days * DAY_TO_SEC if max_days is not None else 3 * end
     if circularize:

@@ -1,4 +1,4 @@
-"""Six satellites with continuous prograde tangential thrust for 60 minutes.
+"""Six satellites with continuous prograde tangential thrust for one day.
 
 Run from the repository root: python -m scenarios.phased_array_thrust
 """

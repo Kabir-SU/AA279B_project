@@ -26,13 +26,23 @@ import numpy as np
 from astro import (
     cart_to_coe,
     latitude_rate,
-    orbit_normal,
     secular_rates,
     wrap_to_pi,
 )
-from constants import MU_EARTH
+from constants import MU_EARTH, R_EARTH
 from maneuver import Burn, Transfer, propellant_for, target_axis, transfer_burns
 from scipy.optimize import brentq, linear_sum_assignment
+
+# Floor on the free apsis of a phasing orbit [km]. A large phase correction in
+# few revolutions needs a large period change, and the apsis opposite the
+# target circle drops fast: 180 degrees in one revolution at GPS altitude asks
+# for a 7610 x 20200 km ellipse. Such a plan is not expensive, it is unflyable,
+# and it has to be rejected rather than priced.
+MIN_PHASING_RADIUS = R_EARTH + 200.0
+
+
+class PhasingInfeasible(ValueError):
+    """A phasing maneuver whose drift orbit cannot be flown as sized."""
 
 
 @dataclass
@@ -119,21 +129,49 @@ def plan_phasing(
     inc: float,
     mu: float = MU_EARTH,
     axis_offset: float = 0.0,
+    min_radius: float = MIN_PHASING_RADIUS,
 ) -> Phasing:
     """Phasing maneuver advancing the spacecraft by delta_u over `revolutions`.
 
     delta_u is how far the spacecraft must gain on its slot [rad]; negative
-    means it must fall back. The drift orbit's period is set so the along-track
-    error closes exactly in the allotted revolutions.
+    means it must fall back. It is wrapped to +-pi, because gaining 270 degrees
+    and falling back 90 reach the same slot and the second costs a third as
+    much.
+
+    `revolutions` counts revolutions of the *phasing* orbit, not of the target.
+    That distinction is the whole maneuver: the closing burn zeroes the radial
+    velocity, so it only circularizes cleanly at the apsis the opening burn
+    created, and the spacecraft is back at that apsis only after a whole number
+    of its own revolutions. Timing the drift off the target's period instead
+    ends the maneuver short of that apsis, which leaves eccentricity behind and
+    delivers less phase than was asked for -- two thirds of a degree at a 45
+    degree correction over ten revolutions, against a 0.05 degree tolerance.
 
     axis_offset is added to the commanded axis so the resulting mean axis,
     which is what sets the drift rate, is the one the sizing asked for.
     """
     if revolutions < 1:
         raise ValueError("Phasing needs at least one revolution.")
+    delta_u = float(wrap_to_pi(delta_u))
     rate = latitude_rate(a_target, inc)
-    duration = revolutions * 2.0 * np.pi / rate
+    # The spacecraft turns through `revolutions` whole revolutions while the
+    # slot turns through that less delta_u, which is what gaining delta_u on
+    # the slot means. The slot's rate is known, so the drift duration follows,
+    # and the phasing orbit is then sized to cover its own turn in that time.
+    span = revolutions * 2.0 * np.pi
+    duration = (span - delta_u) / rate
     a_phase = phasing_semimajor_axis(a_target, inc, delta_u / duration)
+    # The burn makes the target radius one apsis; the other follows from the
+    # axis, and is what a large correction in few revolutions drives into the
+    # ground.
+    opposite = 2.0 * a_phase - a_target
+    if opposite < min_radius:
+        raise PhasingInfeasible(
+            f"Phasing {np.rad2deg(delta_u):+.2f} deg over {revolutions} "
+            f"revolution(s) needs a {min(a_target, opposite):.0f} x "
+            f"{max(a_target, opposite):.0f} km drift orbit, whose free apsis is "
+            f"{opposite - R_EARTH:+.0f} km altitude. Allow more revolutions."
+        )
     commanded = a_phase + axis_offset
     speed_target = np.sqrt(mu / a_target)
     speed_phase = np.sqrt(mu * (2.0 / a_target - 1.0 / commanded))
@@ -190,6 +228,7 @@ def plan_slot(
     apsis_targets: tuple[float, ...] | None = None,
     latitude_bias: float = 0.0,
     axis_offset: float = 0.0,
+    inc_parking: float = 0.0,
     mu: float = MU_EARTH,
 ) -> SlotPlan:
     """Minimum-delta-v plan reaching `slot` within tolerance by `deadline`.
@@ -213,8 +252,15 @@ def plan_slot(
     ephemeris, which is the only way the RAAN condition stays exact once drag
     has moved the spacecraft away from its secular longitude.
     """
+    if inc_parking != 0.0:
+        raise ValueError(
+            "plan_slot models an equatorial parking orbit only: it buys RAAN "
+            "by choosing the departure longitude, which an inclined parking "
+            "orbit cannot do. Use impulsive_planner.optimize_drift_orbit for "
+            f"inc_parking = {np.rad2deg(inc_parking):.2f} deg."
+        )
     node_rate_t, _, _ = secular_rates(a_target, 0.0, inc_target)
-    node_rate_p, _, _ = secular_rates(a_parking, 0.0, 0.0)
+    node_rate_p, _, _ = secular_rates(a_parking, 0.0, inc_parking)
     longitude_rate = latitude_rate(a_parking, 0.0) + node_rate_p
     slot_rate = latitude_rate(a_target, inc_target)
     tof = transfer.tof
@@ -263,9 +309,15 @@ def plan_slot(
                 continue  # Pure waiting: keep climbing until the beat closes.
             if revolutions < 1:
                 continue
-            phasing = plan_phasing(
-                residual, revolutions, a_target, inc_target, mu, axis_offset
-            )
+            try:
+                phasing = plan_phasing(
+                    residual, revolutions, a_target, inc_target, mu, axis_offset
+                )
+            except PhasingInfeasible:
+                # Too much phase to buy in the revolutions left at this rung.
+                # A later rung has less time, not more, so nothing is lost by
+                # moving on; the deadline check ends the walk.
+                continue
             candidate = SlotPlan(
                 slot=slot,
                 departure=departure_time,
@@ -561,10 +613,14 @@ def plane_crossing(
     sampling resolves each revolution well.
     """
     times = np.asarray(times, dtype=float)
-    offsets = np.empty(times.size)
-    for k, t in enumerate(times):
-        normal = orbit_normal(inc_target, raan_target + node_rate * t)
-        offsets[k] = states[:3, k] @ normal
+    nodes = raan_target + node_rate * times
+    sin_i, cos_i = np.sin(inc_target), np.cos(inc_target)
+    # orbit_normal() sample by sample, built as whole rows instead: this runs
+    # over tens of thousands of ephemeris points.
+    normals = np.stack(
+        [sin_i * np.sin(nodes), -sin_i * np.cos(nodes), np.full(times.size, cos_i)]
+    )
+    offsets = np.einsum("ij,ij->j", states[:3, : times.size], normals)
     signs = np.signbit(offsets)
     brackets = np.flatnonzero(signs[1:] != signs[:-1])
     if brackets.size == 0:
@@ -623,20 +679,56 @@ def plan_constellation(
         raise ValueError("Need one parking longitude per slot.")
     if objective not in ("time", "dv"):
         raise ValueError('objective must be "time" or "dv".')
-    grid = [
-        [
-            plan_slot(
-                slot, longitude, a_parking, a_target, inc_target, transfer, **kwargs
-            )
-            for slot in slots
-        ]
-        for longitude in parking_longitudes
-    ]
+    # A spacecraft/slot pair that cannot be flown is one entry of the cost
+    # matrix, not the end of the search: another assignment may well avoid it.
+    # Price it out of reach and let the assignment route around it.
+    grid: list[list[SlotPlan | None]] = []
+    reasons: list[str] = []
+    for longitude in parking_longitudes:
+        row: list[SlotPlan | None] = []
+        for slot in slots:
+            try:
+                row.append(
+                    plan_slot(
+                        slot,
+                        longitude,
+                        a_parking,
+                        a_target,
+                        inc_target,
+                        transfer,
+                        **kwargs,
+                    )
+                )
+            except (RuntimeError, PhasingInfeasible) as exc:
+                reasons.append(str(exc))
+                row.append(None)
+        grid.append(row)
     cost = np.array(
         [
-            [plan.arrival if objective == "time" else plan.total_dv for plan in row]
+            [
+                np.inf
+                if plan is None
+                else (plan.arrival if objective == "time" else plan.total_dv)
+                for plan in row
+            ]
             for row in grid
         ]
     )
-    rows, columns = linear_sum_assignment(cost)
-    return [grid[row][column] for row, column in zip(rows, columns)]
+    feasible = cost[np.isfinite(cost)]
+    if not feasible.size:
+        raise RuntimeError(
+            "No spacecraft/slot pair is feasible. First reason: "
+            + (reasons[0] if reasons else "unknown")
+        )
+    # linear_sum_assignment rejects a matrix holding inf, so bar the
+    # impossible pairs with a cost no feasible assignment would ever pay.
+    barred = float(feasible.max()) * len(slots) + 1.0
+    rows, columns = linear_sum_assignment(np.where(np.isfinite(cost), cost, barred))
+    chosen = [grid[row][column] for row, column in zip(rows, columns)]
+    if any(plan is None for plan in chosen):
+        raise RuntimeError(
+            f"{sum(plan is None for plan in chosen)} of {len(chosen)} spacecraft "
+            "cannot reach any free slot. First reason: "
+            + (reasons[0] if reasons else "unknown")
+        )
+    return chosen

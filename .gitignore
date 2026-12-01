@@ -1,3 +1,6 @@
 __pycache__/
 venv/
 .venv
+
+# Generated scenario output (plots and saved ephemerides).
+scenarios/plots/

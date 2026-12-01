@@ -79,7 +79,13 @@ def _savefig(fig, name, panel):
 
 
 def plot_trajectories_3d(
-    times, states, sats, name="", plot_endpoints=False, *, target_elements=None
+    times,
+    states,
+    sats,
+    name="",
+    plot_endpoints=False,
+    *,
+    target_elements=None,
 ):
     """3D ECI trajectories; optionally mark starts with Xs and ends with dots."""
     colors, planes, _n_planes = _plane_colors(sats)
@@ -204,6 +210,21 @@ def plot_elements(times, states, sats, name="", *, target_elements=None):
 
     t_h = times / 3600.0
 
+    # For a near-circular orbit the split between arg_peri and M is arbitrary:
+    # cart_to_coe only collapses them below e = 1e-10, while a propagated
+    # "circular" orbit sits around e = 1e-5 and so takes the elliptic branch.
+    # j2_reference uses the other convention, arg_peri = 0 with the argument
+    # of latitude in M, so plotting the two against each other shows tens of
+    # degrees of disagreement for an orbit that is exactly on target. Their
+    # sum is the argument of latitude either way, so that is what is plotted
+    # whenever the comparison is against circular targets.
+    circular_targets = target_elements is None or np.all(
+        np.asarray(target_elements)[:, 1, :] < 1e-10
+    )
+    last_title = (
+        "arg. peri. + M [deg]\n(argument of latitude)" if circular_targets else "M [deg]"
+    )
+
     fig, axes = plt.subplots(2, 3, figsize=(13, 7), sharex=True)
     titles = [
         "a [km]",
@@ -211,18 +232,23 @@ def plot_elements(times, states, sats, name="", *, target_elements=None):
         "inc [deg]",
         "RAAN [deg]",
         "arg. peri. [deg]",
-        "M [deg]",
+        last_title,
     ]
     # RAAN is unwrapped so J2 secular drift is visible.
     # arg_peri and M are left wrapped: for near-circular orbits arg_peri is degenerate
     # and unwrapping its numerical noise produces a bogus secular trend.
+    last = (
+        (elems[:, 4, :] + elems[:, 5, :]) % (2 * np.pi)
+        if circular_targets
+        else elems[:, 5, :]
+    )
     data = [
         elems[:, 0, :],
         elems[:, 1, :],
         np.rad2deg(elems[:, 2, :]),
         np.rad2deg(np.unwrap(elems[:, 3, :], axis=1)),
         np.rad2deg(elems[:, 4, :]),
-        np.rad2deg(elems[:, 5, :]),
+        np.rad2deg(last),
     ]
 
     for ax, title, d in zip(axes.flat, titles, data):
@@ -232,13 +258,16 @@ def plot_elements(times, states, sats, name="", *, target_elements=None):
         ax.grid(True, alpha=0.3)
     if target_elements is not None:
         for j, reference in enumerate(target_elements):
+            reference_last = (
+                (reference[4] + reference[5]) if circular_targets else reference[5]
+            )
             values = [
                 reference[0],
                 reference[1],
                 np.rad2deg(reference[2]),
                 np.rad2deg(np.unwrap(reference[3])),
                 np.rad2deg(reference[4] % (2 * np.pi)),
-                np.rad2deg(reference[5] % (2 * np.pi)),
+                np.rad2deg(reference_last % (2 * np.pi)),
             ]
             for ax, value in zip(axes.flat, values):
                 ax.plot(
@@ -352,7 +381,14 @@ def plot_ground_tracks(times, states, sats, name="", *, target_states=None):
 
 
 def plot_planner_comparison(
-    times, states, elements, plan, common, target_node, expected_fuel, name=""
+    times,
+    states,
+    elements,
+    plan,
+    common,
+    target_node,
+    expected_fuel,
+    name="",
 ):
     """Compare a single satellite with its averaged thrust-drift-thrust plan."""
     fig, axes = plt.subplots(4, 1, figsize=(10, 10), sharex=True)

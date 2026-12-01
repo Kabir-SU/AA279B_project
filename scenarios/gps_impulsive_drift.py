@@ -33,8 +33,9 @@ from maneuver import (
     Burn,
     hohmann_split,
     plane_change_sign,
+    propellant_for,
     target_apsis,
-    target_axis,
+    target_circular,
     target_energy,
     target_plane,
     transfer_burns,
@@ -90,38 +91,94 @@ def plan(plane, tof_max_days):
     return target_raan, direct, drift, use_drift
 
 
+def insertion_tof(drift):
+    """Duration of Apa's leg 3, drift orbit -> target insertion [s]."""
+    return hohmann_split(drift.a_D, GPS_A, abs(GPS_I - drift.i_D)).tof
+
+
 def build_direct(target_raan, transfer):
-    """Burns for an immediate transfer at the relative node, no drift."""
+    """Burns for an immediate transfer at the relative node, no drift.
+
+    Calibrated against the perturbed propagator exactly as the drift branch
+    is. Skipping it costs 83.7 km of mean altitude and 0.08 deg of RAAN --
+    the J2 apogee droop and transfer nodal regression of findings section 4,
+    which calibrate_transfer exists to remove.
+    """
     normal_p = orbit_normal(PARKING_I, 0.0)
     line = relative_node(PARKING_I, 0.0, GPS_I, target_raan)
     position = PARKING_A * line
     velocity = np.sqrt(MU_EARTH / PARKING_A) * np.cross(normal_p, line)
+    delta_i = transfer.delta_i
+    calibration = calibrate_transfer(
+        transfer, PARKING_A, GPS_I, mass=WET_MASS, area=AREA, isp=ISP,
+        inc_start=PARKING_I,
+    )
+    # Aim at the osculating radius whose mean value is the target, then
+    # recalibrate against that transfer.
+    calibration = calibrate_transfer(
+        hohmann_split(PARKING_A, GPS_A + calibration.axis_offset, delta_i),
+        PARKING_A, GPS_I, mass=WET_MASS, area=AREA, isp=ISP,
+        inc_start=PARKING_I,
+    )
+    insertion = calibration.transfer
+    print(
+        f"  insertion calibrated: apsis bias "
+        f"{insertion.apsis_targets[0] - GPS_A:+.2f} km, node "
+        f"{np.rad2deg(calibration.node_bias):+.4f} deg, axis offset "
+        f"{calibration.axis_offset:+.3f} km"
+    )
     sign = plane_change_sign(position, velocity, orbit_normal(GPS_I, target_raan))
     burns = transfer_burns(
-        transfer, 0.0, MU_EARTH, ISP, normal_signs=(sign, -sign), inc_target=GPS_I
+        insertion, 0.0, MU_EARTH, ISP, normal_signs=(sign, -sign), inc_target=GPS_I
     )
-    burns[-1].dv = target_plane(GPS_I, target_raan, MU_EARTH)
-    return position, velocity, burns
+    # Aim the closing burn at the target plane as it stands on arrival, not as
+    # it stood at departure: it precesses during the coast like everything else.
+    node_rate_c = secular_rates(GPS_A, 0.0, GPS_I)[0]
+    burns[-1].dv = target_plane(
+        GPS_I, target_raan + node_rate_c * insertion.tof, MU_EARTH
+    )
+    return position, velocity, burns, calibration
 
 
 def build_drift(target_raan, drift):
     """Burns for raise -> station-kept drift -> relative-node insertion."""
     node_rate_c = secular_rates(GPS_A, 0.0, GPS_I)[0]
-    # Phase 1: in-plane raise from parking to the drift orbit.
-    raise_transfer = hohmann_split(PARKING_A, drift.a_D, 0.0)
-    raise_burns = transfer_burns(
-        raise_transfer, 0.0, MU_EARTH, ISP, inc_target=None
+    # Phase 1: raise from parking to the drift orbit. Apa's Problem 2 chooses
+    # both a_D and i_D, so both have to be flown: dropping i_D leaves the
+    # spacecraft at the parking inclination with the wrong nodal rate, and the
+    # whole point of the 2-D search is that the inclination is optimized
+    # rather than assumed.
+    raise_transfer = hohmann_split(
+        PARKING_A, drift.a_D, abs(drift.i_D - PARKING_I)
     )
-    # Replace with axis targeting so the drift orbit's period, and therefore
-    # its nodal rate, is exact rather than open loop.
+    # Only the epochs are wanted; the burns themselves are targeted below, so
+    # building open-loop ones first would be throwaway work that also trips
+    # the magnitude guard when a_D lands on the parking radius.
+    raise_epochs = (0.0, raise_transfer.durations(MU_EARTH)[0])
+    # Targeted burns, so the drift orbit's period and inclination,
+    # and therefore its nodal rate, are exact rather than open loop. The whole
+    # inclination change is taken at the upper apsis, where it is cheapest;
+    # target_circular picks the admissible normal nearest the current plane,
+    # so it leaves the node where the raise put it.
     raise_burns = [
-        Burn(raise_burns[0].time, target_apsis(drift.a_D, 0.0, 1, MU_EARTH), "ECI", ISP, "raise-1"),
-        Burn(raise_burns[1].time, target_axis(drift.a_D, MU_EARTH), "ECI", ISP, "raise-2"),
+        Burn(
+            raise_epochs[0],
+            target_apsis(drift.a_D, 0.0, 1, MU_EARTH),
+            "ECI", ISP, "raise-1",
+        ),
+        Burn(
+            raise_epochs[1],
+            target_circular(drift.i_D, MU_EARTH),
+            "ECI", ISP, "raise-2",
+        ),
     ]
     arrival = raise_burns[-1].time
 
     # Phase 2: hold the drift orbit against drag until the planes line up.
-    sk_times = np.arange(arrival + SK_INTERVAL, drift.tof, SK_INTERVAL)
+    # Stop short of the insertion: a station-keeping burn fired during the
+    # transfer would wreck it, and nothing else enforces the separation.
+    sk_end = drift.tof - raise_transfer.tof
+    sk_times = np.arange(arrival + SK_INTERVAL, sk_end, SK_INTERVAL)
     sk_burns = [
         Burn(float(t), target_energy(drift.a_D, MU_EARTH), "ECI", ISP, "station-keep")
         for t in sk_times
@@ -142,7 +199,7 @@ def run(plane=3, tof_max_days=120.0, show=True):
     del show
 
     if not use_drift:
-        position, velocity, burns = build_direct(target_raan, direct)
+        position, velocity, burns, calibration = build_direct(target_raan, direct)
         end = burns[-1].time + 60.0
     else:
         position, velocity, burns, node_rate_c = build_drift(target_raan, drift)
@@ -158,7 +215,11 @@ def run(plane=3, tof_max_days=120.0, show=True):
         )
         # Separate the cost of climbing to the drift orbit from the cost of
         # holding it: the raise is Apa's leg 1, the holding is his drag term.
-        after_raise = int(np.searchsorted(times, arrival_of_raise := burns[1].time))
+        # 'right' so a t_eval sample landing exactly on the burn epoch, which
+        # holds the pre-burn state, is not mistaken for the post-burn one.
+        after_raise = int(
+            np.searchsorted(times, arrival_of_raise := burns[1].time, side="right")
+        )
         raise_cost = WET_MASS - states[0, 6, after_raise]
         sk_cost = states[0, 6, after_raise] - states[0, 6, -1]
         del arrival_of_raise
@@ -172,8 +233,14 @@ def run(plane=3, tof_max_days=120.0, show=True):
         # calibrate the insertion against it, then re-aim. The transfer is the
         # same for every satellite leaving this drift orbit, so one calibration
         # serves them all.
+        # drift.tof is Delta_t_1 + Delta_t_2 + Delta_t_3; the planned
+        # departure is that less the insertion leg. Anchoring on the total
+        # instead compares a departure epoch against a time of flight, which
+        # is a transfer time out and silently flatters the agreement.
+        planned_departure = drift.tof - insertion_tof(drift)
         departure = plane_crossing(
-            times, states[0], GPS_I, target_raan, node_rate_c, near=drift.tof
+            times, states[0], GPS_I, target_raan, node_rate_c,
+            near=planned_departure,
         )
         index = int(np.searchsorted(times, departure))
         r_dep, v_dep = states[0, :3, index], states[0, 3:6, index]
@@ -220,7 +287,7 @@ def run(plane=3, tof_max_days=120.0, show=True):
         end = burns[-1].time + 60.0
         print(
             f"\n  drift flown: departure at {departure / DAY_TO_SEC:.3f} d "
-            f"(planned {drift.tof / DAY_TO_SEC:.3f} d), drift orbit "
+            f"(planned {planned_departure / DAY_TO_SEC:.3f} d), drift orbit "
             f"a-R_E={a_dep - R_EARTH:.1f} km, i={np.rad2deg(inc_dep):.3f} deg\n"
             f"  raise to drift orbit: {raise_cost:.2f} kg = "
             f"{ISP * 9.80665 * np.log(WET_MASS / (WET_MASS - raise_cost)):.1f} m/s\n"
@@ -230,15 +297,20 @@ def run(plane=3, tof_max_days=120.0, show=True):
             f"Apa's analytic drag compensation budgets {analytic_sk * 1000:.1f} m/s"
         )
 
+    # Budget the planned cost with a margin for what the targeted burns absorb,
+    # so an over-run shows up as a propellant error instead of being swallowed
+    # by a dry mass set near zero.
+    planned_dv = drift.delta_v if use_drift else direct.total_dv
+    dry_mass = WET_MASS - MARGIN * propellant_for(planned_dv, WET_MASS, ISP)
     sat = Satellite(
         position, velocity, mass=WET_MASS, area=AREA, cd=2.2,
         name=f"w{plane}_0", thruster=Thruster(1.0, ISP),
-        dry_mass=WET_MASS * (1.0 - MARGIN * 0.9), maneuvers=burns,
+        dry_mass=dry_mass, maneuvers=burns,
     )
     sim = Simulator([sat], perturbations=("J2", "drag"), rtol=1e-9, atol=1e-11)
     times, states = sim.propagate((0.0, end), t_eval=np.linspace(0.0, end, 40000))
     a, e, inc, node, _, _ = cart_to_coe(states[0, :3, -1], states[0, 3:6, -1], MU_EARTH)
-    axis_offset = calibration.axis_offset if use_drift else 0.0
+    axis_offset = calibration.axis_offset  # both branches calibrate now
     raan_f = target_raan + secular_rates(GPS_A, 0.0, GPS_I)[0] * times[-1]
     print(
         f"\nFlown to {times[-1] / DAY_TO_SEC:.3f} d under J2 + drag:\n"
