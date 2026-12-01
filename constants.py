@@ -20,6 +20,7 @@ OMEGA_EARTH = 7.2921159e-5  # rad/s (sidereal rotation rate)
 
 # Time conversions
 DAY_TO_SEC = 86400.0
+JD_J2000 = 2451545.0  # Julian Date of J2000.0 (2000-01-01 12:00 TT)
 MIN_TO_SEC = 60.0
 
 # Piecewise-exponential atmosphere (Vallado 4e, Table 8-4; 0-1000 km).

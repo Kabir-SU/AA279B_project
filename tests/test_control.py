@@ -11,7 +11,6 @@ from constants import MU_EARTH, R_EARTH
 from control import (
     edelbaum_direction,
     edelbaum_open_loop,
-    in_shadow,
     rtn_frame,
 )
 
@@ -43,21 +42,6 @@ def test_tangent_is_along_velocity_on_a_circular_orbit():
     assert tangent @ (state[3:6] / np.linalg.norm(state[3:6])) == pytest.approx(
         1.0, abs=1e-12
     )
-
-
-def test_shadow_is_behind_the_earth_and_inside_its_radius():
-    sun = np.array([1.0, 0.0, 0.0])
-    assert in_shadow(np.array([-7000.0, 0.0, 0.0]), sun)  # straight behind
-    assert not in_shadow(np.array([7000.0, 0.0, 0.0]), sun)  # sunward
-    # Behind, but further off-axis than the Earth is wide.
-    assert not in_shadow(np.array([-7000.0, R_EARTH + 10.0, 0.0]), sun)
-    assert in_shadow(np.array([-7000.0, R_EARTH - 10.0, 0.0]), sun)
-
-
-def test_shadow_follows_the_sun_direction():
-    r = np.array([0.0, -7000.0, 0.0])
-    assert not in_shadow(r, np.array([1.0, 0.0, 0.0]))
-    assert in_shadow(r, np.array([0.0, 1.0, 0.0]))
 
 
 def test_edelbaum_direction_is_tangential_at_zero_yaw():

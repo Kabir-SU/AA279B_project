@@ -18,7 +18,8 @@ eccentricity they never recover from. A feedback law belongs beside it here.
 
 import numpy as np
 from astro import cart_to_coe
-from constants import MU_EARTH, R_EARTH
+from constants import MU_EARTH
+from sun import in_earth_shadow
 
 # Sun direction used when a scenario does not supply one. A fixed +x Sun is an
 # illustrative geometry, not an ephemeris.
@@ -36,18 +37,6 @@ def rtn_frame(r, v):
     normal = np.cross(r, v)
     normal = normal / np.linalg.norm(normal)
     return radial, np.cross(normal, radial), normal
-
-
-def in_shadow(r, sun_direction=FIXED_SUN, R_e=R_EARTH):
-    """Cylindrical-shadow test: behind the Earth and within its radius.
-
-    No penumbra and no oblateness, matching the averaged availability model
-    the plans are built with (`planner.make_w_ecl`).
-    """
-    sun = np.asarray(sun_direction, dtype=float)
-    sun = sun / np.linalg.norm(sun)
-    along = float(np.asarray(r, dtype=float) @ sun)
-    return along < 0.0 and np.linalg.norm(r - along * sun) < R_e
 
 
 def edelbaum_direction(state, beta, node):
@@ -95,7 +84,7 @@ def edelbaum_open_loop(
         finished = (
             state[6] <= profile["m"][-1] if impulse_limited else t >= end
         )
-        if finished or (eclipses and in_shadow(state[:3], sun(t))):
+        if finished or (eclipses and in_earth_shadow(state[:3], sun(t))):
             return 0.0, tangent
         progress = (
             np.interp(state[6], profile["m"][::-1], profile["t"][::-1])
@@ -236,7 +225,7 @@ def ruggiero_feedback(
     def command(t, state):
         r, v = state[:3], state[3:6]
         radial, tangent, normal = rtn_frame(r, v)
-        if eclipses and in_shadow(r, sun(t)):
+        if eclipses and in_earth_shadow(r, sun(t)):
             return 0.0, tangent
         a, e, inc, _, arg_peri, mean = cart_to_coe(r, v, mu)
         accel = thrust / max(state[6], 1e-9) / 1000.0  # km/s^2
