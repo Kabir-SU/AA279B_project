@@ -11,42 +11,6 @@ from constants import G0, J2, MU_EARTH, R_EARTH
 from scipy.optimize import minimize
 
 
-def circularization_weight(state, direction, sun_direction):
-    """Throttle weight for eccentricity-reducing, perigee-raising thrust.
-
-    This is a heuristic execution refinement, not part of Apa's algorithms.
-    It preserves steering and never increases thrust above the nominal value.
-    Activation uses the sufficient condition rp*|sin(beta_sun)| >= R_E:
-    even the periapsis-radius circle in the current plane clears the shadow.
-    This guarantees illumination of the osculating ellipse, conservatively.
-    Rates below are the thrust contributions from Gauss/eccentricity-vector
-    dynamics for unit acceleration; gravity and drag are not differentiated.
-    """
-    r, v = state[:3], state[3:6]
-    radius = np.linalg.norm(r)
-    h = np.cross(r, v)
-    eccentricity_vector = ((v @ v - MU_EARTH / radius) * r - (r @ v) * v) / MU_EARTH
-    e = np.linalg.norm(eccentricity_vector)
-    a = 1 / (2 / radius - v @ v / MU_EARTH)
-    sun = np.asarray(sun_direction) / np.linalg.norm(sun_direction)
-    clearance = a * (1 - e) * abs(h @ sun) / np.linalg.norm(h) - R_EARTH
-    if a <= 0 or e >= 1 or clearance < 0:
-        return 1.0  # Keep the original planner command until fully illuminated.
-    if e < 1e-4:
-        return 1.0
-    direction = np.asarray(direction) / np.linalg.norm(direction)
-    e_vector_rate = (
-        2 * (v @ direction) * r - (r @ direction) * v - (r @ v) * direction
-    ) / MU_EARTH
-    e_rate = eccentricity_vector @ e_vector_rate / e
-    a_rate = 2 * a * a / MU_EARTH * (v @ direction)
-    perigee_rate = (1 - e) * a_rate - a * e_rate
-    weight = np.clip(-e_rate * np.linalg.norm(v) / 2, 0, 1) if perigee_rate > 0 else 0.0
-    # Fade out near circularity instead of switching abruptly at the tolerance.
-    strength = np.clip((e - 1e-4) / 1e-3, 0, 1) * np.clip(clearance / 100.0, 0, 1)
-    return float(1 - strength + strength * weight)
-
-
 def make_w_ecl(sun_vector_eci, R_e=R_EARTH):
     """Create Sumanth's circular-orbit, cylindrical-shadow sunlight model.
 

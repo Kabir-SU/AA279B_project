@@ -116,7 +116,7 @@ Evidence for every claim is cited inline; nothing here is speculative.
 2. Bring eccentricity into the controlled set: runs end at e = 0.12-0.15 against Apa's Assumption 1 of e <= 0.05.
 3. Handle eclipse inside the controller rather than by zeroing throttle (Kluever); the thrust blackout is what grows the eccentricity.
 4. Benchmark Varga's equinoctial Q-law against Ruggiero as the alternative, since it is nonsingular for the near-circular case this branch lives in.
-5. Retire `planner.circularization_weight` or show it beats feedback — measured on satellite 4, it buys 6% in e (0.117 -> 0.105) and costs 32 deg of inclination (56.3 -> 22.9, target 55).
+5. Retire `control.circularization_weight` or show it beats feedback — measured on satellite 4, it buys 6% in e (0.117 -> 0.105) and costs 32 deg of inclination (56.3 -> 22.9, target 55).
 6. Keep `planner.algorithm_1` as the plan generator: it hits its own endpoints to 5e-11 km and 3e-14 deg over eight raise/lower cases, so the failure is execution, not the averaged arc.
 
 ### 2. Low-thrust phasing — a second, independent failure

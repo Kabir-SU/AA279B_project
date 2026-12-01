@@ -10,6 +10,7 @@ import argparse
 import numpy as np
 from astro import cart_to_coe, coe_to_cart, j2_reference, wrap_to_pi
 from constants import DAY_TO_SEC, G0, J2, MU_EARTH, R_EARTH
+from control import edelbaum_open_loop
 from planner import algorithm_1, make_w_ecl
 from plots import finish_plots, plot_target_constellation, summary
 from sim import Satellite, Simulator, Thruster
@@ -91,20 +92,9 @@ def build(eclipses=True):
     )
     r, v = rotation @ r, rotation @ v
 
-    def command(t, state):
-        radial = state[:3] / np.linalg.norm(state[:3])
-        normal = np.cross(state[:3], state[3:6])
-        tangent = np.cross(normal / np.linalg.norm(normal), radial)
-        sun = sun_vector(t)
-        along_sun = state[:3] @ sun
-        shadow = along_sun < 0 and np.linalg.norm(state[:3] - along_sun * sun) < R_EARTH
-        beta = np.interp(t, profile["t"], profile["beta"])
-        node = np.interp(t, profile["t"], profile["Omega"])
-        node_axis = np.array([np.cos(node), np.sin(node), 0.0])
-        direction = np.cos(beta) * tangent + np.sin(beta) * np.sign(
-            radial @ node_axis
-        ) * normal / np.linalg.norm(normal)
-        return float(t < duration and not (eclipses and shadow)), direction
+    command = edelbaum_open_loop(
+        profile, eclipses=eclipses, sun_direction=sun_vector, duration=duration
+    )
 
     sat = Satellite(
         r,

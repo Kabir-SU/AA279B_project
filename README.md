@@ -132,6 +132,7 @@ Then: `python -m scenarios.my_scenario`.
 | `deployment.py` | Walker slots, departure/phasing optimization, transfer calibration, slot assignment |
 | `planner.py` | Averaged low-thrust planning: Edelbaum powered arcs, Apa Algorithms 1-2, drift-orbit optimization |
 | `impulsive_planner.py` | Impulsive mirror of `planner.py`, same architecture with patched-conic arcs |
+| `control.py` | Thrust steering laws: the execution layer turning a plan into `(throttle, direction)` |
 | `plots.py` | `plot_trajectories_3d`, `plot_elements`, `plot_altitude`, `plot_ground_tracks`, `summary()` |
 | `example.py` | Printed verification demos (the enforced checks live in `tests/`) |
 | `tests/` | pytest suite: element conversions, propagator, transfers, phasing closure |

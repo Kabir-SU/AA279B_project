@@ -22,7 +22,8 @@ from astro import (
     wrap_to_pi,
 )
 from constants import DAY_TO_SEC, G0, J2, MU_EARTH, R_EARTH
-from planner import algorithm_1, circularization_weight, make_w_ecl
+from control import edelbaum_open_loop
+from planner import algorithm_1, make_w_ecl
 from plots import finish_plots, plot_target_constellation, summary
 from scipy.integrate import trapezoid
 from sim import Satellite, Simulator, Thruster, walker
@@ -38,43 +39,13 @@ def target_rates():
 
 
 def make_command(profile, eclipses=True, circularize=False, impulse_limited=False):
-    """Execute Algorithm 1 steering, optionally weighting throttle by eccentricity.
-
-    With impulse_limited=True, progress follows consumed propellant and the
-    command ends at the profile's final mass rather than its nominal end time.
-    """
-
-    def command(t, state):
-        r, v = state[:3], state[3:6]
-        radial = r / np.linalg.norm(r)
-        normal = np.cross(r, v)
-        normal /= np.linalg.norm(normal)
-        tangent = np.cross(normal, radial)
-        finished = (
-            state[6] <= profile["m"][-1] if impulse_limited else t >= profile["t"][-1]
-        )
-        if finished or (eclipses and r[0] < 0 and np.linalg.norm(r[1:]) < R_EARTH):
-            return 0.0, tangent
-        # Fuel progress keeps coast/low-throttle periods from skipping steering.
-        progress_time = (
-            np.interp(state[6], profile["m"][::-1], profile["t"][::-1])
-            if impulse_limited
-            else t
-        )
-        beta = np.interp(progress_time, profile["t"], profile["beta"])
-        # Use the planned plane's node, including at zero inclination where
-        # the instantaneous ascending node is undefined.
-        node = np.interp(progress_time, profile["t"], profile["Omega"])
-        node_axis = np.array([np.cos(node), np.sin(node), 0.0])
-        direction = (
-            np.cos(beta) * tangent + np.sin(beta) * np.sign(radial @ node_axis) * normal
-        )
-        weight = (
-            circularization_weight(state, direction, [1, 0, 0]) if circularize else 1.0
-        )
-        return weight, direction
-
-    return command
+    """Algorithm 1 steering for this scenario; see `control.edelbaum_open_loop`."""
+    return edelbaum_open_loop(
+        profile,
+        eclipses=eclipses,
+        circularize=circularize,
+        impulse_limited=impulse_limited,
+    )
 
 
 def check_sunlit_targets(targets, end):
