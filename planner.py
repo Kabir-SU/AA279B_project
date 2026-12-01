@@ -8,6 +8,7 @@ textbook functions or part of the planner's optimality assumptions.
 
 import numpy as np
 from constants import G0, J2, MU_EARTH, R_EARTH
+from scipy.optimize import minimize
 
 
 def circularization_weight(state, direction, sun_direction):
@@ -504,9 +505,29 @@ def optimize_drift_orbit(
     revolution of relative precession, and a local method started on the wrong
     side of that cliff converges to the wrong branch.
 
+    The grid is followed by a Nelder-Mead polish, because grid resolution alone
+    is not enough here: the feasible region is extremely narrow. For a typical
+    leg the time of flight runs from 70 to 40,000 days across 1.4 degrees of
+    i_D, so a scan at 22.5 degrees finds nothing feasible at all and one at 1
+    degree still leaves about 10% of the delta-v on the table.
+
     Returns (a_D, i_D, Delta_V, ToF), with Delta_V infinite when no drift orbit
     inside the bounds meets the time cap.
     """
+
+    def evaluate(a_D, i_D):
+        if not (a_D_bounds[0] <= a_D <= a_D_bounds[1]):
+            return np.inf, np.inf
+        if not (i_D_bounds[0] <= i_D <= i_D_bounds[1]):
+            return np.inf, np.inf
+        delta_v, tof = algorithm_2(
+            t_i, a_i, a_f, i_i, i_f, Omega_i, m_i, I_sp, T_max,
+            rho_0, H_0, C_D, S, N, Omega_c_i, a_D, i_D, w_ecl, mu, R_e,
+        )
+        if not np.isfinite(delta_v) or tof <= 0 or tof > tof_max:
+            return np.inf, np.inf
+        return delta_v, tof
+
     best = (np.nan, np.nan, np.inf, np.inf)
     for a_D in np.linspace(a_D_bounds[0], a_D_bounds[1], samples[0]):
         for i_D in np.linspace(i_D_bounds[0], i_D_bounds[1], samples[1]):
@@ -518,4 +539,36 @@ def optimize_drift_orbit(
                 continue
             if delta_v < best[2]:
                 best = (float(a_D), float(i_D), float(delta_v), float(tof))
+    if not np.isfinite(best[2]):
+        return best
+
+    # Polish the grid winner. The simplex is seeded at a fraction of the grid
+    # spacing so it stays inside the feasible pocket the scan located.
+    scale = np.array(
+        [
+            (a_D_bounds[1] - a_D_bounds[0]) / max(samples[0] - 1, 1),
+            (i_D_bounds[1] - i_D_bounds[0]) / max(samples[1] - 1, 1),
+        ]
+    )
+    result = minimize(
+        lambda x: evaluate(x[0], x[1])[0],
+        np.array([best[0], best[1]]),
+        method="Nelder-Mead",
+        options={
+            "initial_simplex": np.array(
+                [
+                    [best[0], best[1]],
+                    [best[0] + 0.5 * scale[0], best[1]],
+                    [best[0], best[1] + 0.5 * scale[1]],
+                ]
+            ),
+            "xatol": 1e-4,
+            "fatol": 1e-10,
+            "maxiter": 400,
+        },
+    )
+    if np.isfinite(result.fun) and result.fun < best[2]:
+        delta_v, tof = evaluate(result.x[0], result.x[1])
+        if np.isfinite(delta_v):
+            return (float(result.x[0]), float(result.x[1]), float(delta_v), float(tof))
     return best

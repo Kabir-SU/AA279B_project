@@ -15,6 +15,9 @@ nine papers in `papers/` is about impulsive transfers.
 | **[P]** | Supported by a paper in `papers/`, with the section cited |
 | **[T]** | Standard textbook result. Not yet in `papers/` — see [Reading to add](#reading-to-add) |
 | **[C]** | Course material (AA279B), citable indirectly |
+
+§7 attempts to validate `planner.py` (the low-thrust side) against the paper's
+own published test case. It does not succeed, and says why.
 | **[M]** | Measured in this repository. No external source; reproduce with the command given |
 
 Reference scenario throughout: 300 km circular **equatorial** parking orbit,
@@ -490,6 +493,127 @@ separately.
 
 ---
 
+## 7. Attempting to validate `planner.py` against Apa's test case 1
+
+`python -m scenarios.apa_reproduction --samples 20 181`
+
+**Outcome: `planner.py` is not validated.** The reproduction runs end to end but
+does not match the paper, and the reason is now narrow and checkable.
+
+### 7.1 The paper's data extracts cleanly **[P]**
+
+`pdftotext -layout` recovers Tables 1–9 intact; the default mode does not,
+because of the two-column layout. Table 1 gives 20 satellites as `(a, i, Ω)`
+with no eccentricity, consistent with Assumption 1. Table 2 is the servicer
+(NEXT ion thruster, Isp 4170 s, T_max 0.236 N, C_D 2, S 1.5 m²). Table 3 is the
+NLP data (ρ₀ 2.34e-13 kg/m³, H₀ 687 km, a_D ∈ [6728.14, 7378.14] km,
+ToF_max 150 d, N 100). Table 4 is the mission setup (M₀ 700 kg, M_dry 300 kg,
+ΔT_M 1650 d).
+
+Two readings worth recording:
+
+- **Table 3 prints `i_D,max = 360°`.** Inclination is physically [0, 180], so
+  the bound is never active; the search is clamped and the entry treated as
+  "unbounded".
+- **Table 6's 115.43 kg and Table 9's 119.3 kg are the same result.** Table 6
+  is the bilinear-interpolated surrogate carrying its own 3.27% error:
+  115.43 × 1.0327 = 119.2. A direct computation should target **119.3 kg /
+  1437.6 d**.
+
+**The combinatorial half of the paper does not need reproducing.** Table 6
+publishes the optimal sequence, so the genetic algorithm and the 36,432-point
+cost array can be skipped and the eleven legs evaluated directly. Apa's
+reported 1.8 h becomes about 70 s.
+
+### 7.2 Result **[M]**
+
+| | Reproduced | Apa Table 9 | Error |
+|---|---|---|---|
+| Total propellant | 139.90 kg | 119.3 kg | **+17.3%** |
+| Total ToF | 1259.8 d | 1437.6 d | **−12.4%** |
+
+(Grid-only, 1° in `i_D`. With Nelder-Mead polish the per-leg costs fall sharply
+— leg 2 from 330.5 to 84.2 m/s — but the sequence then dead-ends, see §7.4.)
+
+### 7.3 The optimizer was badly under-converged, and that was not the cause **[M]**
+
+The feasible region is extremely narrow. For leg 1→2 the time of flight runs
+from 70 to over 40,000 days across 1.4° of `i_D`. Consequences:
+
+| `i_D` grid spacing | Outcome |
+|---|---|
+| 22.5° (9 points over 0–180°) | **no feasible drift orbit found at all** |
+| 1° | feasible, but ~10% of the delta-v left on the table |
+| 0.05°, leg 11 | 3034 m/s against the 1° grid's 3406 m/s |
+
+`planner.optimize_drift_orbit` therefore uses a grid for globality — a local
+method started on the wrong side of the modulo discontinuity in the drift time
+converges to the wrong branch — followed by a Nelder-Mead polish seeded inside
+the pocket the grid located. Apa uses `fmincon` interior-point.
+
+### 7.4 The real finding: boundary versus interior optima **[M]**
+
+With the polish, every leg lands on **ToF = 150.00 d exactly** — the cap, to
+the hundredth, on ten consecutive legs. Sweeping the entire feasible set for
+leg 1→2 shows this is correct, not a numerical artifact:
+
+| ToF cap | Cheapest ΔV | ToF at that minimum |
+|---|---|---|
+| 100 d | 454.0 m/s | 98.8 d |
+| 150 d | 313.3 m/s | 148.8 d |
+| 500 d | 150.5 m/s | 481.9 d |
+| 1200 d | 116.6 m/s | 1156.6 d |
+
+**There is no interior optimum.** The minimum rides the constraint at every
+cap, so `min ΔV s.t. ToF ≤ 150` returns ToF = 150 by construction.
+
+The mechanism is the `cos i` factor in nodal precession. Apa's clients sit at
+~86.4°, where precession is nearly dead, so a drift orbit must *leave* the
+client inclination to drift at all — and every degree it leaves costs delta-v
+in both powered legs. More time always buys a smaller inclination excursion, so
+delta-v falls without limit. Drag is the only thing that could punish a long
+drift, and at 600–900 km under Apa's own atmosphere fit it is far too weak.
+
+That greedy time consumption is what kills the run: ten legs at 150 d is 1500
+of the 1650-day budget, and leg 11 (10→12, needing 265° of RAAN by then) has no
+feasible drift orbit left.
+
+**This behaviour is not universal, and the contrast is the useful part:**
+
+| | Apa test case 1 | Impulsive GPS (§6.3) |
+|---|---|---|
+| Source / target inclination | ~86.4° → ~86.4° | 28.5° → 55° |
+| Precession at source inclination | ≈ 0 | 7.46°/day, **free** |
+| Faster drift costs | inclination delta-v | nothing |
+| Optimum | **boundary**, ToF = cap | **interior**, 25.35 d under both a 30 d and a 60 d cap |
+| Drag sets an interior `a_D`? | no (600–900 km) | yes (chose 376 km, not the 300 km bound) |
+
+So the drift architecture pays off cleanly when the parking orbit already
+precesses relative to the target for free, and degenerates into "spend all the
+time you are allowed" when differential precession has to be bought with
+inclination. That is a design rule worth carrying into any constellation whose
+planes sit near polar.
+
+### 7.5 Why this means the paper has been mis-read **[M]**
+
+Apa reports **1437.6 d over 11 legs — 130.7 d average, below the 150 d cap, and
+1437.6 against a 1650 d budget.** Both constraints are slack. If their
+Problem 2 were what §7.4 implements, their legs would pin at 150 d as mine do.
+They do not.
+
+So the residual is not optimizer quality and not grid resolution — both were
+eliminated above. Either Problem 2 carries a term that penalises long drifts
+which is not in `planner.algorithm_2`, or the `ToF_opt` that reaches Problem 4
+is not the quantity computed here. The place to look is §4 (cost-array
+computation) and §6.1 of the paper, in how `ΔV_opt` and `ToF_opt` are defined
+and fed to Problem 4.
+
+The diagnosis sharpened in three steps, which is worth recording as method:
+*"17% off, cause unknown"* → *"optimizer under-converged"* → *"the formulation
+yields boundary solutions where the paper's yields interior ones."*
+
+---
+
 ## Reading to add
 
 To cite §3 properly. None of these are in `papers/` yet.
@@ -550,3 +674,13 @@ reference across this literature and the codebase.
    low-thrust branch. That branch is not ready: its run still ends at e = 0.15,
    i = 50.7 deg and 141 deg of phase error from open-loop Edelbaum steering
    that cannot recover from eclipse-driven eccentricity growth.
+11. **Resolve the Apa reproduction (§7.5).** Re-read the paper's Sects. 4 and
+   6.1 to find why its per-leg times sit below the cap when the formulation
+   implemented here pins them to it. Until that is settled `planner.py` is
+   unvalidated, and every low-thrust number in this repository rests on it.
+12. **Note that validating `planner.py` would not fix the low-thrust branch.**
+   Both sides of that comparison are the same averaged, quasi-circular model,
+   which has no eccentricity state to get wrong. Kluever says as much: the
+   Edelbaum solution "does not accurately predict the eccentricity history".
+   The e = 0.15 failure is model adequacy, not implementation, and needs
+   closed-loop steering.
