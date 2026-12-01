@@ -30,8 +30,10 @@ from constants import DAY_TO_SEC, MU_EARTH, R_EARTH
 from deployment import calibrate_transfer, plane_crossing
 from impulsive_planner import algorithm_1, optimize_drift_orbit
 from maneuver import (
+    INERT_FRACTION,
     Burn,
     hohmann_split,
+    max_stage_delta_v,
     plane_change_sign,
     propellant_for,
     target_apsis,
@@ -299,9 +301,14 @@ def run(plane=3, tof_max_days=120.0, show=True):
 
     # Budget the planned cost with a margin for what the targeted burns absorb,
     # so an over-run shows up as a propellant error instead of being swallowed
-    # by a dry mass set near zero.
+    # by a dry mass set near zero. The floor is burnout mass -- payload plus
+    # the tanks, engine and structure that carried the propellant. Those stay
+    # with the vehicle, so only `payload` is delivered to the slot.
     planned_dv = drift.delta_v if use_drift else direct.total_dv
-    dry_mass = WET_MASS - MARGIN * propellant_for(planned_dv, WET_MASS, ISP)
+    loaded = MARGIN * propellant_for(planned_dv, WET_MASS, ISP)
+    inert = INERT_FRACTION * loaded
+    dry_mass = WET_MASS - loaded
+    payload = dry_mass - inert
     sat = Satellite(
         position, velocity, mass=WET_MASS, area=AREA, cd=2.2,
         name=f"w{plane}_0", thruster=Thruster(1.0, ISP),
@@ -319,7 +326,12 @@ def run(plane=3, tof_max_days=120.0, show=True):
         f"  e        {e:.6f}\n"
         f"  i        {np.rad2deg(inc):8.4f} deg (target {np.rad2deg(GPS_I):.3f})\n"
         f"  RAAN err {np.rad2deg(wrap_to_pi(node - raan_f)):+8.4f} deg\n"
-        f"  propellant {WET_MASS - states[0, 6, -1]:.2f} kg of {WET_MASS:.0f} kg"
+        f"  propellant {WET_MASS - states[0, 6, -1]:.2f} kg of {WET_MASS:.0f} kg\n"
+        f"  mass       {WET_MASS:.0f} kg wet = {payload:.0f} kg payload + "
+        f"{loaded:.0f} kg propellant + {inert:.0f} kg inert\n"
+        f"             (inert fraction {INERT_FRACTION:.2f}, margin "
+        f"{MARGIN:.2f}; single-stage ceiling "
+        f"{max_stage_delta_v(ISP) * 1000:.0f} m/s)"
     )
     return times, states
 

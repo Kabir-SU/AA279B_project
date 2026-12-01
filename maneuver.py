@@ -254,6 +254,112 @@ def propellant_for(dv: float, mass: float, isp: float) -> float:
     return mass * (-np.expm1(-dv * 1000.0 / (isp * G0)))
 
 
+# Inert mass of a chemical stage as a fraction of the propellant it carries:
+# tanks, structure, engine, pressurant and residuals. Representative of a
+# storable bipropellant apogee stage, where 0.10-0.15 is the usual band. This
+# is an engineering assumption, not a result from `papers/`, and it is the
+# single number the payload accounting is most sensitive to.
+INERT_FRACTION = 0.12
+
+
+@dataclass
+class Stage:
+    """Mass breakdown of one chemical stage delivering a payload through a burn.
+
+    The distinction this exists to enforce: the mass left over after a
+    transfer is *not* the delivered spacecraft. Propellant needs tanks, an
+    engine and structure, and all of that arrives at the target orbit as
+    inert mass. Reporting burnout mass as if it were payload overstates what
+    a deployment actually delivers, by more the harder the transfer is --
+    which is exactly the regime a deployment trade explores.
+
+    payload : what reaches the target orbit and is not stage hardware [kg].
+    propellant : expended [kg].
+    inert : stage hardware, `INERT_FRACTION` of propellant [kg].
+    """
+
+    payload: float
+    propellant: float
+    inert: float
+    delta_v: float
+    isp: float
+
+    @property
+    def wet(self) -> float:
+        """Mass at ignition [kg]."""
+        return self.payload + self.propellant + self.inert
+
+    @property
+    def burnout(self) -> float:
+        """Mass after the burn [kg]: payload plus the stage that delivered it."""
+        return self.payload + self.inert
+
+    @property
+    def mass_ratio(self) -> float:
+        return self.wet / self.burnout
+
+    @property
+    def feasible(self) -> bool:
+        return self.payload > 0.0
+
+    def summary(self) -> str:
+        return (
+            f"{self.wet:.0f} kg wet = {self.payload:.0f} kg payload + "
+            f"{self.propellant:.0f} kg propellant + {self.inert:.0f} kg inert "
+            f"(ratio {self.mass_ratio:.2f})"
+        )
+
+
+def max_stage_delta_v(isp: float, inert_fraction: float = INERT_FRACTION) -> float:
+    """Delta-v at which a stage of this quality delivers zero payload [km/s].
+
+    The whole vehicle is then propellant and the tankage to hold it. Beyond
+    this a single stage cannot fly the transfer at any size, so it is the
+    ceiling a staging decision has to be measured against.
+    """
+    if not inert_fraction > 0.0:
+        raise ValueError("inert_fraction must be positive.")
+    return float(isp * G0 * np.log1p(1.0 / inert_fraction) / 1000.0)
+
+
+def stage_for_payload(
+    payload: float,
+    dv: float,
+    isp: float,
+    inert_fraction: float = INERT_FRACTION,
+) -> Stage:
+    """Size the stage that delivers `payload` [kg] through `dv` [km/s]."""
+    ratio = float(np.exp(dv * 1000.0 / (isp * G0)))
+    share = (1.0 + inert_fraction) / ratio - inert_fraction
+    if share <= 0.0:
+        raise ValueError(
+            f"A single stage at Isp {isp:.0f} s with inert fraction "
+            f"{inert_fraction:.2f} cannot fly {dv * 1000:.0f} m/s at any size; "
+            f"the ceiling is {max_stage_delta_v(isp, inert_fraction) * 1000:.0f} m/s. "
+            "Stage the transfer or raise the specific impulse."
+        )
+    wet = payload / share
+    propellant = wet * (1.0 - 1.0 / ratio)
+    return Stage(payload, propellant, inert_fraction * propellant, dv, isp)
+
+
+def payload_for_wet_mass(
+    wet: float,
+    dv: float,
+    isp: float,
+    inert_fraction: float = INERT_FRACTION,
+) -> Stage:
+    """Payload [kg] a vehicle of mass `wet` delivers through `dv` [km/s].
+
+    The payload comes back negative when the transfer cannot be flown at this
+    vehicle size, which is informative in a sweep; check `Stage.feasible`.
+    """
+    ratio = float(np.exp(dv * 1000.0 / (isp * G0)))
+    propellant = wet * (1.0 - 1.0 / ratio)
+    inert = inert_fraction * propellant
+    return Stage(wet - propellant - inert, propellant, inert, dv, isp)
+
+
 def _join(v_a: float, v_b: float, turn: float) -> float:
     """Delta-v magnitude joining speeds v_a and v_b across an angle."""
     return float(np.sqrt(v_a**2 + v_b**2 - 2.0 * v_a * v_b * np.cos(turn)))

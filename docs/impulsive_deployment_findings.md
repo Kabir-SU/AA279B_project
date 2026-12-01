@@ -212,13 +212,45 @@ Two points worth making explicitly, because they are easy to state wrongly:
 | 10 | 4840 m/s | 6.11 d |
 | 100 | 4808 m/s | 178 d |
 
-### Feasibility caveat **[M]**
+### Feasibility caveat **[M]** — *resolved, see below*
 
 5139 m/s at `Isp` = 320 s needs **402.9 kg of a 500 kg** spacecraft, leaving
 97 kg. The mass ratio is 5.14. A single chemical stage with a realistic dry mass
-cannot fly this; the runs model a stage, not a satellite. **This must be settled
-before any propellant comparison against the low-thrust branch is meaningful** —
-the low-thrust case spends 124 kg at `Isp` = 3000 s for the same geometry.
+cannot fly this; the runs model a stage, not a satellite.
+
+**The 97 kg was never payload.** It is burnout mass: payload *plus* the tanks,
+engine, pressurant and structure that carried 403 kg of propellant. Those
+arrive at the target orbit and are not a satellite. `maneuver.Stage` now makes
+the split explicit, charging an inert mass of `INERT_FRACTION = 0.12` of
+propellant — representative of a storable bipropellant apogee stage, where
+0.10-0.15 is the usual band. This is an engineering assumption, **[M]** at
+best, and it is the single number the payload accounting is most sensitive to.
+
+| Vehicle | Δv | Propellant | Inert | **Payload** |
+|---|---|---|---|---|
+| 500 kg (§5) | 5139 m/s | 403 kg | 48 kg | **49 kg** |
+| 1630 kg, 60 d deadline | 4035 m/s | 1179 kg | 142 kg | **309 kg** |
+| 1630 kg, 1 d deadline | 7188 m/s | 1465 kg | 176 kg | **−11 kg** |
+
+Two consequences:
+
+- **The tight end of the §6.6 front is not flyable at all.** At 7188 m/s a
+  1630 kg vehicle is entirely propellant and tankage. The single-stage ceiling
+  at `Isp` = 320 s and this inert fraction is
+  $\Delta v_{max} = I_{sp} g_0 \ln(1 + 1/f) = 7009$ m/s
+  (`maneuver.max_stage_delta_v`), and the 1-day point sits past it. It was
+  previously quoted as a Pareto point with "143 kg dry mass".
+- **Inverted, the architecture does not close for a real payload.** Delivering
+  a GPS IIF-class 1630 kg satellite through the 60-day front's 4004 m/s needs
+  **8.5 t per satellite, 203 t for the shell**. One chemical stage from a
+  300 km park is the wrong architecture for that payload at any deadline —
+  which is why real GPS launches inject far higher and carry a dedicated
+  upper stage.
+
+The propellant comparison against low thrust is now *definable* — both sides
+can be stated as delivered payload for a given launch mass — but it is still
+blocked on the low-thrust branch reaching its target orbit at all (open
+item 14).
 
 ---
 
@@ -490,16 +522,21 @@ Four things this run establishes:
 cheaper of a direct transfer and Apa's drift maneuver, priced complete with the
 slot phasing its arrival time forces.
 
-| Deadline | Total Δv | Per sat | Last arrival | Complete | Propellant | Dry mass | Planes |
-|---|---|---|---|---|---|---|---|
-| 1 d | 136.54 km/s | 5689 m/s | 0.12 d | 1.00 d | 1465 kg | 165 kg | `......` |
-| 5 d | 127.63 km/s | 5318 m/s | 0.12 d | 4.99 d | 1422 kg | 208 kg | `......` |
-| 10 d | 124.47 km/s | 5186 m/s | 8.20 d | 9.98 d | 1417 kg | 213 kg | `.....D` |
-| 20 d | 116.30 km/s | 4846 m/s | 16.29 d | 19.96 d | 1415 kg | 215 kg | `....DD` |
-| 25 d | 115.98 km/s | 4832 m/s | 16.29 d | 24.95 d | 1414 kg | 216 kg | `....DD` |
-| 35 d | 99.82 km/s | 4159 m/s | 32.82 d | 34.94 d | 1272 kg | 358 kg | `..DDDD` |
-| 45 d | 96.52 km/s | 4022 m/s | 41.27 d | 44.99 d | 1202 kg | 428 kg | `.DDDDD` |
-| 60 d | **96.08 km/s** | 4004 m/s | 41.27 d | 59.99 d | 1179 kg | **451 kg** | `.DDDDD` |
+| Deadline | Total Δv | Mean Δv | Worst Δv | Last arrival | Complete | Propellant | Inert | **Payload** | Planes |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 d | 136.54 km/s | 5689 | 7188 | 0.12 d | 1.00 d | 1465 kg | 176 kg | **−11 kg** | `......` |
+| 5 d | 127.63 km/s | 5318 | 6455 | 0.12 d | 4.99 d | 1422 kg | 171 kg | 38 kg | `......` |
+| 10 d | 124.47 km/s | 5186 | 6385 | 8.20 d | 9.98 d | 1417 kg | 170 kg | 43 kg | `.....D` |
+| 20 d | 116.30 km/s | 4846 | 6352 | 16.29 d | 19.96 d | 1415 kg | 170 kg | 46 kg | `....DD` |
+| 25 d | 115.98 km/s | 4832 | 6345 | 16.29 d | 24.95 d | 1414 kg | 170 kg | 46 kg | `....DD` |
+| 35 d | 99.82 km/s | 4159 | 4758 | 32.82 d | 34.94 d | 1272 kg | 153 kg | 205 kg | `..DDDD` |
+| 45 d | 96.52 km/s | 4022 | 4200 | 41.27 d | 44.99 d | 1202 kg | 144 kg | 283 kg | `.DDDDD` |
+| 60 d | **96.08 km/s** | 4004 | 4035 | 41.27 d | 59.99 d | 1179 kg | 142 kg | **309 kg** | `.DDDDD` |
+
+The mass columns follow **Worst Δv**, the single satellite whose transfer and
+slot phasing cost most; **Mean Δv** is the 24-satellite average and sizes
+nothing. The 1-day row is **infeasible**: at 7188 m/s a 1630 kg vehicle is
+entirely propellant and tankage, past the 7009 m/s single-stage ceiling (§3).
 
 Three corrections separate this from the table first published here. Slot
 separations were taken the long way round, so a satellite bound for the 270°
@@ -510,18 +547,22 @@ it was supposed to respect. And `last arrival` was the final *insertion*, not
 the epoch the constellation is on station; `complete` is the honest number and
 is up to 18 days later.
 
-`propellant` and `dry mass` describe **one** satellite of 1630 kg wet, the
-worst case of transfer plus slot phasing. The earlier text read them as per
-satellite while the row header said one launch carried all 24, which cannot
-both be true; open item 2 is the same problem arriving from another direction.
+The mass columns describe **one** vehicle of 1630 kg wet, the worst case of
+transfer plus slot phasing. The earlier text read the burnout mass as payload
+while the row header said one launch carried all 24, which could not both be
+true; §3 now resolves that, and it is open item 2 closed.
 
 `.` = direct transfer, `D` = drift maneuver, planes 0 through 5.
 
 Reading the front:
 
-- **Deployment time buys delivered mass.** Dry mass per satellite rises from
-  165 kg to 451 kg — a factor of 2.7 — as the deadline relaxes from 1 to 60
-  days. Total Δv falls 30%.
+- **Deployment time buys delivered mass, and by more than it first appeared.**
+  Payload per satellite rises from 38 kg to 309 kg — a factor of **8.2** —
+  across the feasible part of the front, 5 to 60 days. Total Δv falls 30%.
+  The earlier reading, "dry mass 143 kg to 449 kg, a factor of 3.1", counted
+  the empty stage as delivered mass and so understated the effect: inert mass
+  penalises the tight end twice, because it scales with the propellant a
+  short deadline demands.
 - **Planes convert one at a time.** As the deadline relaxes each plane
   independently crosses over from direct to drift, in order of how much RAAN it
   needs. The deployment time is set by whichever plane converts last.
@@ -726,6 +767,7 @@ To cite §3 properly. None of these are in `papers/` yet.
 | Impulsive **and** low-thrust element-change requirements; source of Apa Eq. (15) | **Edelbaum (1961)**, "Propulsion Requirements for Controllable Satellites," *ARS Journal* 31(8), 1079–1089. Covers high-thrust chemical as well as low thrust, and minimum-fuel small simultaneous changes to quasi-circular elements — the single best bridge between `papers/` and the impulsive side |
 | Apa's Assumption 2 | Edelbaum (1964), "Optimum Low-Thrust Rendezvous and Station Keeping," *AIAA J.* 2(7), 1196–1201 |
 | Walker constellation definition (used in `sim.walker`, cited nowhere) | Walker (1984), "Satellite Constellations," *JBIS* |
+| Stage inert mass fraction (`maneuver.INERT_FRACTION`, assumed 0.12) | Humble, Henry & Larson, *Space Propulsion Analysis and Design*, stage sizing chapter; or Wertz & Larson, *SMAD*, mass budget tables. Needed to put §3's payload numbers on a citable footing |
 | Mean vs osculating elements (§4) | Brouwer (1959), *Astronomical Journal*; Kozai (1959) |
 
 Priority: **Edelbaum (1961)** first — it is already in Apa's bibliography, it
@@ -738,9 +780,16 @@ reference across this literature and the codebase.
 ## Open items
 
 1. **Resolve the Apa Eq. (15) factor of 2** against Edelbaum (1961). §2.4.
-2. **Settle the mass model.** 97 kg of 500 kg survives at `Isp` = 320 s. Until
-   this is fixed the propellant comparison against low thrust is not meaningful.
-   §3.
+2. ~~Settle the mass model.~~ **Done.** The 97 kg of 500 kg was burnout mass,
+   not payload: it included the tanks and engine that carried 403 kg of
+   propellant. `maneuver.Stage` splits payload from inert at
+   `INERT_FRACTION = 0.12` of propellant, `max_stage_delta_v` gives the
+   7009 m/s single-stage ceiling at `Isp` = 320 s, and every scenario now
+   reports delivered payload. Delivered payload is 49 kg for the §5 vehicle
+   and 38-309 kg across the §6.6 front, whose 1-day point turns out to be
+   past the ceiling and unflyable. What remains open is the *inert fraction
+   itself*: 0.12 is an assumption with no source in `papers/`, and the
+   payload numbers scale directly with it. §3.
 3. **Replace the empirical osculating/mean offset** with a Brouwer mean-element
    transformation, or state explicitly that constellation targets are defined in
    osculating elements at a specified argument of latitude. The current

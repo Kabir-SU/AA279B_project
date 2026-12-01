@@ -33,7 +33,13 @@ from deployment import (
     required_longitude,
     walker_slots,
 )
-from maneuver import hohmann_split, optimal_bielliptic
+from maneuver import (
+    INERT_FRACTION,
+    hohmann_split,
+    max_stage_delta_v,
+    optimal_bielliptic,
+    propellant_for,
+)
 from plots import finish_plots, plot_target_constellation, summary
 from sim import Satellite, Simulator, Thruster
 
@@ -59,6 +65,21 @@ def choose_transfer(kind, r_target=GPS_A, r_b_max_factor=5.0):
     if kind == "bielliptic":
         return bielliptic
     return min(hohmann, bielliptic, key=lambda t: t.total_dv)
+
+
+def stage_breakdown(dv, isp, wet=WET_MASS, margin=MARGIN):
+    """(burnout, payload, loaded propellant, inert) masses [kg] for one vehicle.
+
+    Loading `margin` times the planned propellant sizes the tanks for it, so
+    the inert mass follows what is actually carried rather than what the plan
+    nominally spends. Payload is the remainder, and it is the only part of the
+    burnout mass that is a satellite: reporting burnout as delivered mass
+    counts the empty stage as payload.
+    """
+    loaded = margin * propellant_for(dv, wet, isp)
+    inert = INERT_FRACTION * loaded
+    burnout = wet - loaded
+    return burnout, burnout - inert, loaded, inert
 
 
 def parking_longitudes(times, states):
@@ -193,7 +214,10 @@ def build(mode="one", deadline_days=5.0, wait_only=False, kind="hohmann", isp=IS
                 thruster=Thruster(1.0, isp),
                 # Targeted burns also pay for the J2 and drag errors they
                 # absorb, so the plan's propellant needs a margin to execute.
-                dry_mass=WET_MASS - MARGIN * plan.propellant(WET_MASS, isp),
+                # The floor is burnout mass: payload plus the tankage and
+                # engine that carried the propellant, which stay with the
+                # vehicle and are not delivered.
+                dry_mass=stage_breakdown(plan.total_dv, isp)[0],
                 maneuvers=plan.burns,
             )
         )
@@ -276,6 +300,21 @@ def run(
             f"phase error={np.rad2deg(wrap_to_pi(omega + mean - target[5])):+8.3f} deg, "
             f"propellant={WET_MASS - states[j, 6, -1]:6.2f} kg"
         )
+    worst = max(plan.total_dv for plan in plans)
+    _, payload, loaded, inert = stage_breakdown(worst, ISP)
+    print(
+        f"\nMass, worst satellite at {worst * 1000:.0f} m/s and Isp {ISP:.0f} s "
+        f"(inert fraction {INERT_FRACTION:.2f},\nmargin {MARGIN:.2f}): "
+        f"{WET_MASS:.0f} kg wet = {payload:.0f} kg payload + {loaded:.0f} kg "
+        f"propellant\n+ {inert:.0f} kg inert. Single-stage ceiling at this Isp "
+        f"is {max_stage_delta_v(ISP) * 1000:.0f} m/s."
+        + (
+            "\n*** Payload is not positive: this vehicle cannot fly the "
+            "transfer at any size. ***"
+            if payload <= 0
+            else ""
+        )
+    )
     print(
         f"\nTotal delta-v {dv_total * 1000:.1f} m/s over {len(plans)} satellites "
         f"({dv_total / len(plans) * 1000:.1f} m/s each); "

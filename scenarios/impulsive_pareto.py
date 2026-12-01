@@ -28,8 +28,14 @@ import numpy as np
 from astro import latitude_rate, plane_angle, wrap_to_pi
 from constants import DAY_TO_SEC, R_EARTH
 from deployment import PhasingInfeasible, plan_phasing
-from impulsive_planner import optimize_drift_orbit, propellant
-from maneuver import hohmann_split
+from impulsive_planner import optimize_drift_orbit
+from maneuver import (
+    INERT_FRACTION,
+    hohmann_split,
+    max_stage_delta_v,
+    payload_for_wet_mass,
+    stage_for_payload,
+)
 
 PARKING_A = R_EARTH + 300.0
 PARKING_I = np.deg2rad(28.5)
@@ -149,14 +155,21 @@ def sweep(deadlines):
     print(
         f"{PLANES * PER_PLANE} satellites, 300 km / "
         f"{np.rad2deg(PARKING_I):.1f} deg parking -> GPS Walker 24/6/1\n"
-        f"Each satellite {WET_MASS:.0f} kg wet (GPS IIF class), Isp {ISP:.0f} s.\n"
-        f"'total dv' is summed over all {PLANES * PER_PLANE}; 'propellant' and "
-        f"'dry' are for the single\nworst-case satellite, the one whose "
-        f"transfer and slot phasing cost most.\n"
+        f"Each vehicle {WET_MASS:.0f} kg wet, Isp {ISP:.0f} s, stage inert "
+        f"fraction {INERT_FRACTION:.2f} of propellant.\n"
+        f"Single-stage ceiling at this Isp: "
+        f"{max_stage_delta_v(ISP) * 1000:.0f} m/s.\n\n"
+        f"'total dv' is summed over all {PLANES * PER_PLANE}. The mass columns "
+        f"follow 'worst dv', the single\nsatellite whose transfer and slot "
+        f"phasing cost most; 'mean dv' is the 24-satellite\naverage and sizes "
+        f"nothing. 'payload' is what reaches the slot: wet mass less\n"
+        f"propellant AND less the tanks, engine and structure that burned it. "
+        f"It is not\nthe burnout mass.\n"
     )
     header = (
-        f"{'deadline':>9} {'total dv':>10} {'per sat':>9} {'last arr':>9} "
-        f"{'complete':>9} {'propellant':>11} {'dry':>7}  planes"
+        f"{'deadline':>9} {'total dv':>10} {'mean dv':>8} {'worst dv':>9} "
+        f"{'last arr':>9} {'complete':>9} {'propellant':>11} {'inert':>7} "
+        f"{'payload':>8}  planes"
     )
     print(header)
     print("-" * len(header))
@@ -183,12 +196,15 @@ def sweep(deadlines):
         if infeasible:
             print(f"{days:7.5g} d {'no feasible plan for every plane':>50}")
             continue
-        prop = propellant(worst_sat, WET_MASS, ISP)
-        rows.append((days, total_dv, last, complete, prop))
+        stage = payload_for_wet_mass(WET_MASS, worst_sat, ISP)
+        rows.append((days, total_dv, last, complete, stage))
         print(
-            f"{days:7.5g} d {total_dv:9.2f} km/s {total_dv / 24 * 1000:8.0f} "
+            f"{days:7.5g} d {total_dv:9.2f} km/s {total_dv / 24 * 1000:7.0f} "
+            f"{worst_sat * 1000:8.0f} "
             f"{last / DAY_TO_SEC:8.2f} d {complete / DAY_TO_SEC:8.2f} d "
-            f"{prop:9.0f} kg {WET_MASS - prop:6.0f} kg  " + "".join(modes)
+            f"{stage.propellant:9.0f} kg {stage.inert:5.0f} kg "
+            f"{stage.payload:6.0f} kg  " + "".join(modes)
+            + ("   <- no payload: stage cannot fly this" if not stage.feasible else "")
         )
     print("\nplanes column: . = direct transfer, D = drift maneuver (planes 0..5)")
     print(
@@ -196,6 +212,40 @@ def sweep(deadlines):
         "phasing\nthat follows it, and is when the constellation is actually "
         "on station."
     )
+    flyable = [r for r in rows if r[4].feasible]
+    if flyable:
+        worst, best = flyable[0][4], flyable[-1][4]
+        print(
+            f"\nRelaxing the deadline from {flyable[0][0]:g} to "
+            f"{flyable[-1][0]:g} days raises delivered payload from\n"
+            f"{worst.payload:.0f} kg to {best.payload:.0f} kg per satellite, "
+            f"a factor of {best.payload / worst.payload:.1f}\non a "
+            f"{WET_MASS:.0f} kg vehicle. Inert mass penalises the tight end "
+            f"twice, because it\nscales with the propellant a short deadline "
+            f"demands."
+        )
+    infeasible = [r for r in rows if not r[4].feasible]
+    if infeasible:
+        print(
+            f"\n{len(infeasible)} deadline(s) deliver no payload at all "
+            f"({', '.join(f'{r[0]:g} d' for r in infeasible)}): at "
+            f"{infeasible[0][4].delta_v * 1000:.0f} m/s a\n{WET_MASS:.0f} kg "
+            "vehicle is entirely propellant and tankage. Those points are not "
+            "merely\nexpensive, they are unflyable, and they are the tight end "
+            "of the front."
+        )
+    # The other direction: what a real GPS IIF would cost to deploy this way.
+    if flyable:
+        per_sat_dv = flyable[-1][1] / (PLANES * PER_PLANE)
+        heavy = stage_for_payload(1630.0, per_sat_dv, ISP)
+        print(
+            f"\nInverted: delivering a GPS IIF-class 1630 kg satellite at the "
+            f"{flyable[-1][0]:g} day\ndeadline's {per_sat_dv * 1000:.0f} m/s "
+            f"needs {heavy.wet / 1000:.1f} t per satellite and "
+            f"{(PLANES * PER_PLANE) * heavy.wet / 1000:.0f} t for the\nshell. "
+            "One chemical stage from a 300 km park is the wrong architecture "
+            "for\nthat payload, whatever the deadline."
+        )
     return rows
 
 
