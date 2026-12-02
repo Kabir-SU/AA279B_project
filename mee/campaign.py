@@ -280,6 +280,7 @@ def main():
     ap.add_argument("--tops-extra", type=float, default=0.0, help="extra days on T_ops")
     ap.add_argument("--shield", default="5gcm2")
     ap.add_argument("--cd-area", type=float, default=C.CD * C.AREA, help="Cd*A [m^2]; 0 = no drag")
+    ap.add_argument("--numpy-fd", action="store_true", help="finite-difference Jacobians, no JAX")
     ap.add_argument("--tag", default="base")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--fix-feas", action="store_true", help="only re-solve unconverged feas")
@@ -287,7 +288,7 @@ def main():
     OUT = ROOT / a.tag
     SHIELD = a.shield
     OUT.mkdir(parents=True, exist_ok=True)
-    _init(a.tag, a.shield, a.cd_area)
+    _init(a.tag, a.shield, a.cd_area, not a.numpy_fd)
 
     ref = reference()
     t_ops = t_ops_of(ref, a.tops_extra)
@@ -298,14 +299,15 @@ def main():
         fix_feas(ref, t_ops, ref_end)
         return
     jobs = [(j, ref, t_ops, ref_end, not a.no_slots) for j in a.planes]
-    with Pool(min(a.workers, len(jobs)), initializer=_init, initargs=(a.tag, a.shield, a.cd_area)) as pool:
+    with Pool(min(a.workers, len(jobs)), initializer=_init, initargs=(a.tag, a.shield, a.cd_area, not a.numpy_fd)) as pool:
         for j in pool.imap_unordered(solve_plane, jobs):
             log(f"plane {j} done")
     log("campaign finished")
 
 
-def _init(tag, shield, cd_area):
+def _init(tag, shield, cd_area, use_jax=True):
     global OUT, SHIELD, SC
+    nlp.USE_JAX = use_jax
     OUT = ROOT / tag
     SHIELD = shield
     SC = replace(C.SC, cd_area=cd_area)

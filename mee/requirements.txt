@@ -1,0 +1,1 @@
+jax>=0.8          # exact NLP Jacobians (mee/jx.py); set nlp.USE_JAX = False to run without

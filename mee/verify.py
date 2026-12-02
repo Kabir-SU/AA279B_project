@@ -1,4 +1,4 @@
-"""Verification gates G1-G6 for the MEE averaged model.
+"""Verification gates G1-G7 for the MEE averaged model.
 
     python -m mee.verify
 """
@@ -210,6 +210,42 @@ def g6_drag():
     report("G6 averaged drag vs ECI (J2 off, CdA = 66 m^2)", good, " | ".join(msgs))
 
 
+def g7_jax():
+    """JAX evaluator (mee/jx.py) vs the numpy NLP: values and exact Jacobian vs
+    forward differences, on a drag + eclipse + coasting + dose-capped problem."""
+    from mee import nlp, jx
+    sc = av.Spacecraft(SC.thrust_N, SC.isp_s, cd_area=2.2 * 30.0)
+    cfg = av.Config(jd0=JD0, use_eta=True)
+    y0 = np.array([6878.0, 0.0, 0.0, np.tan(np.deg2rad(27.5)), 0.0, 0.3, M0, 0.0])
+    tg = {"p": 26560.0, "f": 0.0, "g": 0.0, "h": 0.4, "k": 0.2, "ell": 1.0}
+    prob = nlp.Problem(y0=y0, sc=sc, cfg=cfg, targets=tg, objective="fuel",
+                       t_end=170 * DAY_TO_SEC, dose_max=900.0)
+    rng = np.random.default_rng(1)
+    lam = np.zeros((6, 5)); lam[:, 0] = 1.0
+    lam += 0.2 * rng.normal(size=lam.shape)
+    z = prob.pack(12 * DAY_TO_SEC, 80 * DAY_TO_SEC, lam, np.full(6, 0.2))
+    fd, ad = nlp._Evaluator(prob), jx.Evaluator(prob)
+    dv = max(abs(fd.f(z) - ad.f(z)), np.max(np.abs(fd.ceq(z) - ad.ceq(z))),
+             np.max(np.abs(fd.cin(z) - ad.cin(z))))
+    # numpy central differences with a small step (the production forward step
+    # is ~1% off on costate columns where the k_eff = 100 coasting logistic bends)
+    hs = 1e-7
+    Z = np.concatenate([z + hs * np.eye(z.size), z - hs * np.eye(z.size)])
+    Y = prob.propagate(Z)
+    O = np.column_stack([prob.objective_vals(Z, Y), prob.residuals(Y), prob.ineq_vals(Z, Y)])
+    J_c = (O[:z.size] - O[z.size:]).T / (2 * hs)
+    J_c[1 + len(tg) - 1] = wrap_to_pi((O[:z.size] - O[z.size:]).T[len(tg)]) / (2 * hs)   # ell row
+    J_ad = np.vstack([ad.g(z)[None], ad.jeq(z), ad.jin(z)])
+    J_fw = np.vstack([fd.g(z)[None], fd.jeq(z), fd.jin(z)])
+    def worst(J):
+        return max(np.max(np.abs(J[i] - J_ad[i])) / np.max(np.abs(J_ad[i]))
+                   for i in range(J_ad.shape[0]) if np.max(np.abs(J_ad[i])) > 0)
+    w_c, w_f = worst(J_c), worst(J_fw)
+    report("G7 JAX evaluator vs numpy (values, exact Jacobian vs central FD)", dv < 1e-9 and w_c < 1e-4,
+           f"max value diff {dv:.1e}, worst row rel err vs central FD (h=1e-7) {w_c:.1e} "
+           f"(production forward FD: {w_f:.1e})")
+
+
 if __name__ == "__main__":
     g1_gauss_matrix()
     g2_averaged_j2()
@@ -217,4 +253,5 @@ if __name__ == "__main__":
     g4_eclipse()
     g5_ell_accuracy()
     g6_drag()
+    g7_jax()
     print("\nALL PASS" if all(ok for _, ok, _ in RESULTS) else "\nSOME GATES FAILED")

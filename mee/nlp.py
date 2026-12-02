@@ -6,8 +6,9 @@ Decision vector z (scaled):
     lam (n_nodes x 5) in [-1, 1]    costate nodes (lp, lf, lg, lh, lk)
     eta (n_nodes) in [-0.05, 0.95]  effectivity cut-offs (only when cfg.use_eta)
 
-The Jacobian is built by forward differences with ALL perturbed decision
-vectors pushed through one batched propagation (averaged.propagate).
+Jacobians are exact, from the JAX port (jx.Evaluator, reverse mode) when
+USE_JAX; otherwise forward differences with ALL perturbed decision vectors
+pushed through one batched numpy propagation (_Evaluator).
 """
 
 from dataclasses import dataclass, field, replace
@@ -26,6 +27,7 @@ OBJ_SCALE = {"time": 100.0, "fuel": 100.0, "dose": 100.0}   # days, kg, rad
 # under the floor for one day.
 RP_FLOOR_ALT = 200.0
 RP_VIOL_MAX = 1e-3
+USE_JAX = True
 
 
 @dataclass
@@ -188,7 +190,11 @@ def solve(prob, z0, maxiter=200, ftol=1e-9, verbose=False, eta_box=0.1, round_it
     region of half-width eta_box, re-centred every round_iter iterations:
     the k_eff logistic is nearly saturated at the start, and plain SLSQP
     otherwise jumps them to their bounds and loses feasibility."""
-    ev = _Evaluator(prob)
+    if USE_JAX:
+        from mee import jx
+        ev = jx.Evaluator(prob)
+    else:
+        ev = _Evaluator(prob)
     cons = [{"type": "eq", "fun": ev.ceq, "jac": ev.jeq}]
     if ev.cin(z0).size:
         cons.append({"type": "ineq", "fun": ev.cin, "jac": ev.jin})
