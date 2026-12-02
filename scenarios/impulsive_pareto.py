@@ -26,7 +26,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from astro import latitude_rate, plane_angle, wrap_to_pi
-from constants import DAY_TO_SEC, R_EARTH
+from constants import DAY_TO_SEC, LEO_RHO_0, LEO_SCALE_HEIGHT, R_EARTH
 from deployment import PhasingInfeasible, plan_phasing
 from impulsive_planner import optimize_drift_orbit
 from maneuver import (
@@ -44,8 +44,8 @@ GPS_I = np.deg2rad(55.0)
 WET_MASS = 1630.0
 ISP = 320.0
 PLANES, PER_PLANE = 6, 4
-RHO_0 = 2.418e-11 * 1e9 * np.exp(300 / 53.628)
-H_0, C_D, S_REF = 53.628, 2.2, 5e-6
+RHO_0 = LEO_RHO_0
+H_0, C_D, S_REF = LEO_SCALE_HEIGHT, 2.2, 5e-6
 
 
 @dataclass

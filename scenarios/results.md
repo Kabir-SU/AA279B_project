@@ -63,11 +63,11 @@ Fuel: propagated 3.965 kg; planner 3.672 kg
 Initial orbit: 300 km above Cape Canaveral, i=51.600 deg
 Target: 600 km dawn-dusk SSO, i=97.788 deg
 Inertial velocity heading: 44.92 deg clockwise from north
-Planner: 49.969 days, 9043.90 m/s, 132.324 kg propellant
-Stopped at 120 km altitude after 49.142 days; SSO not reached.
+Planner: 49.948 days, 9043.90 m/s, 132.324 kg propellant
+Stopped at 120 km altitude after 49.140 days; SSO not reached.
 [plots] saved to scenarios/plots/cape_canaveral_sso/
-Propagated: a-R_E=847.47 km, e=0.10114, i=96.521 deg
-RAAN error=-1.495 deg, fuel=130.413 kg
+Propagated: a-R_E=843.23 km, e=0.10068, i=96.546 deg
+RAAN error=-1.477 deg, fuel=130.470 kg
 ```
 
 ## vandenberg_sso
@@ -293,22 +293,22 @@ M_0 700 kg, M_dry 300 kg, Isp 4170 s, Tmax 0.236 N, ToF_max 150 d
 
   leg  from   to       a_D     i_D        dV       ToF       dM     mass
 ------------------------------------------------------------------------
-    1     1    2    452.6k  86.00d    327.2   147.97d    5.58k  694.42k
-    2     2    8    486.8k  87.00d    330.5    19.71d    5.59k  688.83k
-    3     8    6    760.5k  87.00d    244.2    98.38d    4.10k  684.73k
+    1     1    2    452.6k  86.00d    327.2   148.03d    5.58k  694.42k
+    2     2    8    486.8k  87.00d    330.5    19.81d    5.59k  688.83k
+    3     8    6    760.5k  87.00d    244.2    98.37d    4.10k  684.73k
     4     6    4    760.5k  87.00d    240.5    91.51d    4.01k  680.72k
     5     4    3    760.5k  87.00d    236.1    93.23d    3.92k  676.80k
-    6     3    5    931.6k  87.00d    275.8   146.96d    4.55k  672.25k
+    6     3    5    931.6k  87.00d    275.8   146.90d    4.55k  672.25k
     7     5   11    760.5k  87.00d    246.5    82.02d    4.04k  668.21k
-    8    11    9    384.2k  83.00d   1407.8   147.18d   22.61k  645.60k
-    9     9    7    452.6k  81.00d   2125.2   149.03d   32.69k  612.90k
+    8    11    9    384.2k  83.00d   1407.8   147.10d   22.61k  645.60k
+    9     9    7    452.6k  81.00d   2125.2   149.07d   32.69k  612.90k
    10     7   10    452.6k  86.00d    278.5   135.84d    4.16k  608.74k
-   11    10   12    452.6k  78.00d   3406.0   148.02d   48.65k  560.10k
+   11    10   12    350.0k  79.00d   3013.3   149.56d   43.24k  565.50k
 
                            reproduced  Apa Table 9      error
-total propellant [kg]          139.90        119.3      17.3%
-total ToF [days]               1259.8       1437.6     -12.4%
-final mass [kg]                560.10              (dry limit 300.0)
+total propellant [kg]          134.50        119.3      12.7%
+total ToF [days]               1261.4       1437.6     -12.3%
+final mass [kg]                565.50              (dry limit 300.0)
 
 Table 6 interpolated 115.43 kg x (1 + 0.0327) = 119.2 kg, consistent with Table 9's 119.3 kg.
 ```

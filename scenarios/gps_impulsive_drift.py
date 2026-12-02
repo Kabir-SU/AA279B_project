@@ -26,7 +26,13 @@ from astro import (
     secular_rates,
     wrap_to_pi,
 )
-from constants import DAY_TO_SEC, MU_EARTH, R_EARTH
+from constants import (
+    DAY_TO_SEC,
+    LEO_RHO_0,
+    LEO_SCALE_HEIGHT,
+    MU_EARTH,
+    R_EARTH,
+)
 from deployment import calibrate_transfer, plane_crossing
 from impulsive_planner import algorithm_1, optimize_drift_orbit
 from maneuver import (
@@ -53,8 +59,8 @@ AREA = 5.0
 ISP = 320.0
 MARGIN = 1.10
 # Drift-phase atmosphere parameters, matching planner.py's usage.
-RHO_0 = 2.418e-11 * 1e9 * np.exp(300 / 53.628)
-H_0 = 53.628
+RHO_0 = LEO_RHO_0
+H_0 = LEO_SCALE_HEIGHT
 C_D = 2.2
 S_REF = 5e-6
 SK_INTERVAL = 2.0 * DAY_TO_SEC  # station-keeping cadence during the drift

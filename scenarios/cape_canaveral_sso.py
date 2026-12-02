@@ -9,13 +9,26 @@ import argparse
 
 import numpy as np
 from astro import cart_to_coe, coe_to_cart, j2_reference, wrap_to_pi
-from constants import DAY_TO_SEC, G0, J2, MU_EARTH, R_EARTH
+from constants import (
+    DAY_TO_SEC,
+    G0,
+    J2,
+    JD_J2000,
+    LEO_RHO_0,
+    LEO_SCALE_HEIGHT,
+    MU_EARTH,
+    R_EARTH,
+)
 from control import edelbaum_open_loop
 from planner import algorithm_1, make_w_ecl
 from plots import finish_plots, plot_target_constellation, summary
 from sim import Satellite, Simulator, Thruster
+from sun import sun_direction_eci
 
-SUN_RATE = 2 * np.pi / (365.2422 * DAY_TO_SEC)
+SUN_RATE = 2 * np.pi / (365.2422 * DAY_TO_SEC)  # mean, for the SSO definition
+# Mission epoch. The March equinox keeps t = 0 at the equinox the old
+# idealised model implied, so the dawn-dusk geometry is unchanged.
+EPOCH_JD = JD_J2000 + 79.0
 INITIAL_I = np.deg2rad(51.6)  # ISS orbital inclination
 TARGET_A = R_EARTH + 600
 TARGET_I = np.arccos(
@@ -25,16 +38,18 @@ NSTEPS = 5000
 
 
 def sun_vector(t):
-    """Circular annual solar motion with obliquity, starting at equinox."""
-    longitude = SUN_RATE * t
-    obliquity = np.deg2rad(23.44)
-    return np.array(
-        [
-            np.cos(longitude),
-            np.cos(obliquity) * np.sin(longitude),
-            np.sin(obliquity) * np.sin(longitude),
-        ]
-    )
+    """Sun direction at mission time t, from the real low-precision ephemeris.
+
+    Replaces a hand-rolled circular model that assumed the Sun moves at a
+    constant rate. It does not: Earth's orbital eccentricity swings the
+    apparent longitude by up to 3.5 degrees over a year. That is small over
+    this transfer, but it was wrong for free.
+
+    SUN_RATE survives below because it is the *mean* rate, which is what
+    defines a sun-synchronous inclination and what the dawn-dusk target node
+    tracks. Only the ephemeris changes here.
+    """
+    return sun_direction_eci(EPOCH_JD + t / DAY_TO_SEC)
 
 
 def build(eclipses=True):
@@ -69,8 +84,8 @@ def build(eclipses=True):
             500,
             3000,
             1.0,
-            2.418e-11 * 1e9 * np.exp(300 / 53.628),
-            53.628,
+            LEO_RHO_0,
+            LEO_SCALE_HEIGHT,
             2.2,
             5e-6,
             300,

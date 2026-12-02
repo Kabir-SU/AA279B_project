@@ -575,13 +575,33 @@ reported 1.8 h becomes about 70 s.
 
 | | Reproduced | Apa Table 9 | Error |
 |---|---|---|---|
-| Total propellant | 139.90 kg | 119.3 kg | **+17.3%** |
-| Total ToF | 1259.8 d | 1437.6 d | **−12.4%** |
+| Total propellant | 134.50 kg | 119.3 kg | **+12.7%** |
+| Total ToF | 1261.4 d | 1437.6 d | **−12.3%** |
 
 Grid-only, 1° in `i_D`:
 `python -m scenarios.apa_reproduction --no-polish`. With the Nelder-Mead
 polish the per-leg costs fall sharply — leg 2 from 330.5 to 84.2 m/s — but
 the sequence then dead-ends, see §7.4.
+
+> **These numbers moved on 2026-12-01**, from 139.90 kg / +17.3% and 1259.8 d,
+> when the scenario's hand-rolled circular Sun was replaced by the
+> low-precision ephemeris in `sun.py` (Vallado 4e Alg. 29). The old model
+> assumed the Sun moves at a constant rate; Earth's orbital eccentricity
+> swings its apparent longitude by up to 3.5° over a year, and the mission
+> runs 1261 days.
+>
+> The shift is not small and not gradual. Leg 11 switched drift orbit
+> outright — 452.6 km at 78° and 3406 m/s became 350.0 km at 79° and
+> 3013 m/s — because the changed eclipse fraction moved which cell of the
+> `i_D` grid wins. Every other leg is unchanged to the printed digit. That is
+> worth recording as a property of the method rather than of this run: the
+> answer is quantised by the grid, so a perturbation either does nothing at
+> all or relocates a whole leg, and §7.3's narrow feasible pocket is why.
+>
+> It moved *toward* the paper. That is not evidence of correctness — Apa does
+> not state its ephemeris, so neither Sun model can be matched to it, and a
+> 4.6-point improvement in an error that is still 12.7% does not change the
+> conclusion in §7.5.
 
 > The `--no-polish` flag exists because of this table. The polish had become
 > unconditional, so the command printed at the head of §7 dead-ended at leg 11

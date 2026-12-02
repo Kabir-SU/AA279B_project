@@ -38,6 +38,7 @@ import numpy as np
 from astro import secular_rates
 from constants import DAY_TO_SEC, G0, R_EARTH
 from planner import make_w_ecl, optimize_drift_orbit
+from sun import sun_direction_eci
 
 # Table 1: (a [km], i [deg], RAAN [deg]) at the mission start epoch.
 TABLE_1 = [
@@ -66,7 +67,8 @@ I_D_BOUNDS = (0.0, np.pi)
 TOF_MAX = 150.0 * DAY_TO_SEC
 N_STEPS = 100
 
-# Table 4
+# Table 4. Mission start 01-Jan-2023 12:00, as a Julian Date.
+MISSION_START_JD = 2459946.0
 M_0 = 700.0
 M_DRY = 300.0
 
@@ -79,22 +81,15 @@ REPORTED_MASS_ERROR = 0.0327  # Table 6
 
 
 def sun_vector(t):
-    """Unit Sun direction in ECI, circular annual motion from 01-Jan-2023.
+    """Sun direction at mission time t, from the real low-precision ephemeris.
 
-    Solar ecliptic longitude is about 280.2 deg on 1 January. The paper does
-    not state its ephemeris, so this is an approximation; it enters only
-    through the orbit-averaged eclipse fraction.
+    Was a circular annual model seeded at the 01-Jan ecliptic longitude. The
+    paper does not state its ephemeris, so neither choice can be matched to
+    it; this one is at least right about the Sun, which moves non-uniformly
+    by up to 3.5 degrees of longitude over a year. It enters only through the
+    orbit-averaged eclipse fraction.
     """
-    rate = 2.0 * np.pi / (365.2422 * DAY_TO_SEC)
-    longitude = np.deg2rad(280.2) + rate * t
-    obliquity = np.deg2rad(23.44)
-    return np.array(
-        [
-            np.cos(longitude),
-            np.cos(obliquity) * np.sin(longitude),
-            np.sin(obliquity) * np.sin(longitude),
-        ]
-    )
+    return sun_direction_eci(MISSION_START_JD + t / DAY_TO_SEC)
 
 
 def elements(index):

@@ -40,19 +40,31 @@ PLOT_DIR = REPO / "scenarios" / "plots"
 class Run:
     """One scenario invocation.
 
-    name    : label and, where `plots` is unset, the output directory under
-              scenarios/plots/.
-    argv    : arguments after `python`, run from the repo root.
-    budget  : seconds before the run is killed. Generous; these are wall
-              times on a quiet machine times roughly three.
-    plots   : output directory if it differs from `name`.
+    name     : label and, where `plots` is unset, the output directory under
+               scenarios/plots/.
+    argv     : arguments after `python`, run from the repo root.
+    observed : wall seconds for this run on an otherwise idle machine,
+               measured 2026-12-01. The timeout derives from it, so
+               re-measure and update here rather than tuning a magic number.
+    plots    : output directory if it differs from `name`.
     """
 
     name: str
     argv: list[str]
-    budget: float
+    observed: float
     plots: str | None = None
     tags: set[str] = field(default_factory=set)
+
+    @property
+    def budget(self) -> float:
+        """Seconds before the run is killed: 3x observed, floor 30 s.
+
+        Tight on purpose. The budget is the only thing between a wedged
+        integrator and a core burning for hours -- that has happened here,
+        for 13 hours -- so a generous budget defeats the point. The floor
+        absorbs a loaded machine without hiding a genuine hang.
+        """
+        return max(30.0, 3.0 * self.observed)
 
     @property
     def out_dir(self) -> Path:
@@ -70,33 +82,33 @@ def _call(name: str, *, show: str = "show=False") -> list[str]:
 
 RUNS: list[Run] = [
     # --- fast: seconds ---
-    Run("walker_leo", _call("walker_leo"), 120),
-    Run("phased_array", _call("phased_array"), 120),
-    Run("phased_array_thrust", _call("phased_array_thrust"), 180),
-    Run("low_thrust_drift", _call("low_thrust_drift"), 300),
+    Run("walker_leo", _call("walker_leo"), 2.0),
+    Run("phased_array", _call("phased_array"), 1.0),
+    Run("phased_array_thrust", _call("phased_array_thrust"), 4.1),
+    Run("low_thrust_drift", _call("low_thrust_drift"), 19.6),
     # --- minutes ---
-    Run("cape_canaveral_sso", _module("cape_canaveral_sso", "--no-show"), 600,
+    Run("cape_canaveral_sso", _module("cape_canaveral_sso", "--no-show"), 53.5,
         tags={"slow"}),
-    Run("vandenberg_sso", _module("vandenberg_sso", "--no-show"), 600,
+    Run("vandenberg_sso", _module("vandenberg_sso", "--no-show"), 12.7,
         tags={"slow"}),
     Run("gps_impulsive_full_hohmann",
         _module("gps_impulsive", "--mode", "full", "--deadline", "5",
-                "--no-show"), 900, tags={"slow"}),
+                "--no-show"), 9.2, tags={"slow"}),
     Run("gps_impulsive_drift_plane3",
-        _module("gps_impulsive_drift", "--plane", "3", "--no-show"), 900,
+        _module("gps_impulsive_drift", "--plane", "3", "--no-show"), 5.9,
         tags={"slow", "noplots"}),
     Run("gps_deployment_one", _module("gps_deployment", "--mode", "one",
-                                      "--no-show"), 900, tags={"slow"}),
+                                      "--no-show"), 38.1, tags={"slow"}),
     Run("gps_deployment_one_ruggiero_sat4",
         _module("gps_deployment", "--mode", "one", "--satellite", "4",
                 "--control", "ruggiero", "--max-days", "70", "--no-show"),
-        1800, tags={"slow"}),
-    Run("raan_phasing", _module("raan_phasing", "--no-show"), 900,
+        99.9, tags={"slow"}),
+    Run("raan_phasing", _module("raan_phasing", "--no-show"), 62.3,
         tags={"slow"}),
     # --- text only, no figures, but they should still run clean ---
-    Run("impulsive_pareto", _module("impulsive_pareto"), 900,
+    Run("impulsive_pareto", _module("impulsive_pareto"), 7.1,
         tags={"slow", "noplots"}),
-    Run("apa_reproduction", _module("apa_reproduction", "--no-polish"), 900,
+    Run("apa_reproduction", _module("apa_reproduction", "--no-polish"), 79.1,
         tags={"slow", "noplots"}),
 ]
 
@@ -164,7 +176,7 @@ def main() -> int:
             and not (args.fast and "slow" in r.tags)]
     if args.list:
         for r in runs:
-            print(f"  {r.name:36} budget {r.budget:5.0f}s  "
+            print(f"  {r.name:36} ~{r.observed:5.1f}s  kill at {r.budget:5.0f}s  "
                   f"python {' '.join(r.argv)}")
         return 0
     if not runs:
@@ -178,11 +190,11 @@ def main() -> int:
     print(header)
     print("-" * len(header))
 
-    # The bar advances by each run's time budget, not by scenario count:
+    # The bar advances by each run's expected time, not by scenario count:
     # these range from under a second to several minutes, so "4 of 13 done"
     # would claim 31% when barely 2% of the work has happened.
     use_bar = tqdm is not None and sys.stdout.isatty()
-    bar = tqdm(total=sum(r.budget for r in runs), unit="s", unit_scale=False,
+    bar = tqdm(total=sum(r.observed for r in runs), unit="s", unit_scale=False,
                bar_format="{l_bar}{bar}| {percentage:3.0f}% est") if use_bar else None
     emit = bar.write if bar else print
 
@@ -198,7 +210,7 @@ def main() -> int:
         shown = "-" if "noplots" in run.tags else str(figures)
         emit(f"{run.name:38} {status:>8} {elapsed:7.1f}s {shown:>8}")
         if bar:
-            bar.update(run.budget)
+            bar.update(run.observed)
         if status != "ok":
             failures.append((run.name, status))
             for line in output.strip().splitlines()[-12:]:

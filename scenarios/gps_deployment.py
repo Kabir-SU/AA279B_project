@@ -19,7 +19,15 @@ from astro import (
     secular_rates,
     wrap_to_pi,
 )
-from constants import DAY_TO_SEC, G0, J2, MU_EARTH, R_EARTH
+from constants import (
+    DAY_TO_SEC,
+    G0,
+    J2,
+    LEO_RHO_0,
+    LEO_SCALE_HEIGHT,
+    MU_EARTH,
+    R_EARTH,
+)
 from control import edelbaum_open_loop, ruggiero_feedback
 from planner import algorithm_1, make_w_ecl
 from plots import finish_plots, plot_target_constellation, summary
@@ -101,8 +109,8 @@ def build(
                 500,
                 3000,
                 1.0,
-                2.418e-11 * 1e9 * np.exp(300 / 53.628),
-                53.628,
+                LEO_RHO_0,
+                LEO_SCALE_HEIGHT,
                 2.2,
                 5e-6,
                 500,
