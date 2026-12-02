@@ -19,6 +19,37 @@ from plots import PLOT_DIR, plot_earth, set_axes_equal
 from sim import Satellite, Simulator, Thruster
 from sun import in_earth_shadow, sun_direction_eci
 
+
+def masses_of(result):
+    """Mass history of an averaged solution [kg].
+
+    Mass is the last column of `result.elements`, not column 5. The two are
+    the same only while the formulation is classical, where the elements are
+    (a, e, i, Omega, omega) and mass makes six. A modified-equinoctial
+    formulation carries six elements -- (p, f, g, h, k, L) -- so mass moves
+    to column 6 and index 5 silently returns true longitude instead.
+
+    That failure is quiet and expensive: `thrust_command_from_result` cuts
+    the throttle when the interpolated mass is non-positive, so a longitude
+    in radians would switch the thruster off partway through the validation
+    run and the result would read as a steering failure rather than as a
+    shape mismatch. Hence the explicit check.
+    """
+    elements = np.asarray(result.elements, dtype=float)
+    masses = elements[:, -1]
+    if not np.all(np.isfinite(masses)) or not np.all(masses > 0.0):
+        raise ValueError(
+            "last column of result.elements is not a mass history "
+            f"(range {np.nanmin(masses):.4g} to {np.nanmax(masses):.4g}). "
+            "If the element set changed, mass must stay the last column.")
+    if np.any(np.diff(masses) > 1e-6):
+        raise ValueError(
+            "mass history increases; the last column of result.elements is "
+            "probably not mass. If the element set changed, mass must stay "
+            "the last column.")
+    return masses
+
+
 # ---------------------------------------------------------------------------
 # ECI thrust_fn (shadow-aware)
 # ---------------------------------------------------------------------------
@@ -43,7 +74,7 @@ def thrust_command_from_result(result, a_0, a_target, reproduce=False):
         self-consistent and is what actually happens.
     """
     lam_fn = make_lambda_fn(result.lambda_nodes, a_0, a_target)
-    masses = result.elements[:, 5]
+    masses = masses_of(result)
 
     def thrust_command(t, state):
         r_vec = state[:3]
@@ -243,7 +274,7 @@ def _plot_eci_elements(result, times_eci, states_eci, out_dir):
         elems[j] = (a, e, inc, Om, om)
 
     # Mass from the averaged solution — honors eclipse-induced ṁ variation.
-    mass = np.interp(times_eci[sl], result.times, result.elements[:, 5])
+    mass = np.interp(times_eci[sl], result.times, masses_of(result))
 
     t_raan, raan_deg = _wrapped_vs_t(t_d, elems[:, 3])
     t_argp, argp_deg = _wrapped_vs_t(t_d, elems[:, 4])

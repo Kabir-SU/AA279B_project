@@ -59,6 +59,18 @@ result = optimize_transfer(
 print(f"  success={result.success} t_f={result.t_f / DAY_TO_SEC:.3f} d "
       f"({time.time() - t_start:.0f} s)")
 
+# This exporter, and the page it feeds, are pinned to the three-costate
+# classical formulation: it reads (a, e, i, Omega, omega, m) by position and
+# calls avg's two steering forms by name. A modified-equinoctial rewrite
+# changes both. Fail here with a readable message rather than further down
+# with an unpacking error or, worse, a plausible-looking wrong figure.
+if result.lambda_nodes.shape[1] != 3 or result.elements.shape[1] != 6:
+    raise SystemExit(
+        f"export_costate expects 3 costates and 6 element columns, got "
+        f"{result.lambda_nodes.shape[1]} and {result.elements.shape[1]}. "
+        f"The formulation changed; costate.py and this exporter both need "
+        f"porting (see visualization-pages/README.md).")
+
 lam_fn = make_lambda_fn(result.lambda_nodes, A.INITIAL[0], A.TARGET[0])
 idx = np.linspace(0, len(result.times) - 1, min(N, len(result.times))).astype(int)
 rows = []

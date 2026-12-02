@@ -77,6 +77,24 @@ Both reproduce the numbers in `scenarios/results.md` exactly — Case A at
 +1.374° — which is the check that they are running the same code the
 scenarios do.
 
+### `costate.html` is pinned to the classical three-costate formulation
+
+`export_costate.py` reads `result.elements` as `(a, e, i, Ω, ω, m)` by
+position and calls `avg._steering_qc` / `_steering_complete` by name, and
+`costate.py` plots `a·λ_a`, `λ_e`, `λ_i` as three named curves. A
+modified-equinoctial rewrite — six elements `(p, f, g, h, k, L)` and five
+costates — changes all of that, so both files need porting rather than
+re-running. The exporter checks the shape up front and exits with that
+message instead of producing a figure that looks plausible and is wrong.
+
+Two of the findings on that page are specific to the classical formulation
+and should simply disappear under MEE, which makes them useful acceptance
+tests for the rewrite: eccentricity reaching −0.0816 mid-transfer is a
+magnitude going negative, which `(f, g)` cannot do; and the quasi-circular
+yaw law diverging from the complete one by 52° comes from its `λ_e = 0`
+assumption, which MEE has no need of. If the ECI validation still arrives at
+e ≈ 0.056 afterwards, the cause is somewhere else.
+
 ## Why osculating orbits, not flown paths
 
 `orbit_3d.html` animates the osculating orbit rather than the trajectory.

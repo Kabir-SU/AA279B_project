@@ -13,7 +13,8 @@ import numpy as np
 import plotly.graph_objects as go
 from _style import FAIL, IMPULSIVE, MUTED, write
 from astro import rot_perifocal_to_eci
-from constants import R_EARTH
+from constants import DAY_TO_SEC, R_EARTH
+from scenarios._sso import SUN_RATE
 
 DATA = pathlib.Path(__file__).parent / "data" / "cape.json"
 COLOURS = {"open-loop": FAIL, "ruggiero": IMPULSIVE}
@@ -58,8 +59,21 @@ def build():
         x=R_EARTH * np.cos(th) * np.sin(ph), y=R_EARTH * np.sin(th) * np.sin(ph),
         z=R_EARTH * np.cos(ph), showscale=False, opacity=0.55, hoverinfo="skip",
         colorscale=[[0, "#c8d2dc"], [1, "#eef1f5"]]))
-    target = ellipse(R_EARTH + d["target"]["alt"], 0.0,
-                     np.deg2rad(d["target"]["inc"]), np.pi / 2, 0.0)
+    def target_curve(t):
+        """The dawn-dusk target plane at mission day t.
+
+        Its node is not fixed: a dawn-dusk SSO holds a constant local solar
+        time, so the target right ascension tracks the Sun at SUN_RATE --
+        about one degree a day, 84 degrees over this transfer. Drawing it
+        frozen at its t=0 value makes an arriving orbit look 84 degrees off
+        a target it is actually hitting to within 0.13 degrees. This is the
+        same moving node the exporter measures `raan_err_deg` against.
+        """
+        return ellipse(R_EARTH + d["target"]["alt"], 0.0,
+                       np.deg2rad(d["target"]["inc"]),
+                       np.pi / 2 + SUN_RATE * t * DAY_TO_SEC, 0.0)
+
+    target = target_curve(0.0)
     fig.add_trace(go.Scatter3d(
         x=target[:, 0], y=target[:, 1], z=target[:, 2], mode="lines",
         line={"color": MUTED, "width": 3, "dash": "dot"},
@@ -73,7 +87,9 @@ def build():
 
     frames, steps = [], []
     for t in times:
-        data, labels = [], []
+        tgt = target_curve(t)
+        data = [go.Scatter3d(x=tgt[:, 0], y=tgt[:, 1], z=tgt[:, 2])]
+        labels = []
         for run in d["runs"]:
             xyz, done = curve(run, t)
             data.append(go.Scatter3d(x=xyz[:, 0], y=xyz[:, 1], z=xyz[:, 2]))
@@ -81,9 +97,10 @@ def build():
             labels.append(f"{run['control']}: " + (
                 f"decayed at {run['t_end']:.0f} d" if done else
                 f"{row[col['alt_km']]:.0f} km, e={row[col['e']]:.4f}, "
-                f"i={row[col['inc_deg']]:.1f}&deg;"))
+                f"i={row[col['inc_deg']]:.1f}&deg;, "
+                f"node {row[col['raan_err_deg']]:+.1f}&deg;"))
         name = f"{t:.1f}"
-        frames.append(go.Frame(data=data, traces=[2, 3], name=name,
+        frames.append(go.Frame(data=data, traces=[1, 2, 3], name=name,
                                layout={"title": {"text":
                                        f"Day {t:.1f} &mdash; " + " &nbsp;|&nbsp; ".join(labels)}}))
         steps.append({"method": "animate", "label": f"{t:.0f}",
@@ -119,7 +136,11 @@ def build():
                  "the open-loop ellipse stretch as eccentricity grows while the feedback orbit "
                  "stays round and climbs onto the dotted target. The open-loop run stops on day "
                  "49 when its perigee reaches the 120 km guard; its last orbit is held on screen "
-                 "after that.")
+                 "after that. The dotted target plane rotates too: a dawn-dusk SSO keeps a fixed "
+                 "local solar time, so its node tracks the Sun at about a degree a day. The node "
+                 "figure in each label is the error against that moving target, which is what "
+                 "the transfer is actually steered to — the feedback run arrives 0.13 degrees "
+                 "from it.")
 
 
 if __name__ == "__main__":
