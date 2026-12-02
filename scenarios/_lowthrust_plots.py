@@ -336,6 +336,7 @@ def _plot_illuminated_fraction(result, out_dir, n_theta=72):
 
 
 def _orbit_curve_from_theta(a, e, inc, Om, om, thetas):
+    e = max(e, 0.0)
     """ECI positions at the given true anomalies for a Keplerian orbit."""
     n = len(thetas)
     pts = np.empty((n, 3))
@@ -454,6 +455,8 @@ def run_and_plot(name, initial, target, mass_0, thrust_params, *,
     # mass. Sizing the thruster this way makes throttle 1.0 deliver exactly
     # 2*eta*P/(m*g0*Isp), the acceleration avg.py assumes.
     thruster = Thruster(max_thrust=2.0 * eta * power / (G0 * isp), isp=isp)
+    if dry_mass is None:
+        dry_mass = 0.5 * mass_0
     command = thrust_command_from_result(result, initial[0], target[0],
                                          reproduce=reproduce)
     sat = Satellite(r=r0, v=v0, mass=mass_0, area=1.0, cd=2.2, name=name,

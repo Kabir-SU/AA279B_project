@@ -105,6 +105,10 @@ RUNS: list[Run] = [
         99.9, tags={"slow"}),
     Run("raan_phasing", _module("raan_phasing", "--no-show"), 62.3,
         tags={"slow"}),
+    # leo_to_geo (LEO->LEO) is deliberately absent: its NLP does not
+    # converge and validating the resulting plan ran past 19 min.
+    Run("leo_to_geo_case_a", _call("leo_to_geo_case_a"), 159.0,
+        tags={"slow"}),
     # --- text only, no figures, but they should still run clean ---
     Run("impulsive_pareto", _module("impulsive_pareto"), 7.1,
         tags={"slow", "noplots"}),
