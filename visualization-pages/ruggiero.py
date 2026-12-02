@@ -12,12 +12,11 @@ import numpy as np
 import plotly.graph_objects as go
 import scenarios._sso as S
 from _style import ELECTRIC, FAIL, IMPULSIVE, MUTED, RULE, figure, layout, write_page
-from constants import MU_EARTH, R_EARTH
+from constants import R_EARTH
 from control import (
     _eccentric_anomaly,
     _element_directions,
     _max_rates,
-    _true_anomaly,
 )
 from plotly.subplots import make_subplots
 
@@ -58,7 +57,7 @@ def weights(rows, col):
         rates = _max_rates(a, e, inc, a * (1.0 - e * e), accel)
         err = {"a": S.TARGET_A - a, "e": 0.0 - e, "i": S.TARGET_I - inc}
         gain = {"a": 1.0, "i": 1.0, "e": 1.0 + E_GAIN * (e / E_LIMIT) ** 2}
-        for key in out:
+        for key in ("a", "e", "i"):
             out[key][k] = gain[key] * err[key] / rates[key]
     return out
 
@@ -125,7 +124,7 @@ def fig_sphere(rows, col):
         E = _eccentric_anomaly(e, nu)
         dirs = _element_directions(e, nu, E, argp + nu)
         total = np.zeros(3)
-        for key in curves:
+        for key in ("a", "e", "i"):
             curves[key][j] = dirs[key]
             total += gain[key] * err[key] / rates[key] * dirs[key]
         blend[j] = total / np.linalg.norm(total)
@@ -264,7 +263,7 @@ def fig_compare(d, col):
 
 
 def build():
-    d, col, r, rows = load()
+    d, col, _run, rows = load()
     target = d["target"]
     w = weights(rows, col)
     final = rows[-1]
@@ -272,7 +271,7 @@ def build():
     coast = float((rows[:, col["throttle"]] <= 0.0).mean() * 100.0)
 
     blocks = [
-        f"""<h2>The idea</h2>
+        """<h2>The idea</h2>
 <p>Edelbaum replays a plan. This law throws the plan away and asks a different
 question every instant: <em>given where I actually am, which way should I push
 right now?</em></p>
@@ -320,7 +319,7 @@ pulls the hardest.</p>""",
                "work, on a log axis. Recomputed here from the flown state with the law's own "
                "<code>_max_rates</code>. The grey trace is the actual commanded throttle."),
 
-        f"""<p>Read that figure left to right and you can watch the controller
+        """<p>Read that figure left to right and you can watch the controller
 change its mind. Early on, semimajor axis and inclination carry tens of
 millions of seconds of work each and eccentricity is negligible &mdash; it is
 near zero and nothing is pushing it. As the transfer proceeds both big terms

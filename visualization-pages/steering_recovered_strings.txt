@@ -1,0 +1,70 @@
+======================================================================
+### FUNCTION: <module>  args: []
+  names used: ['__doc__', 'json', 'pathlib', 'numpy', 'np', 'plotly.graph_objects', 'graph_objects', 'go', '_style', 'ELECTRIC', 'FAIL', 'IMPULSIVE', 'MUTED', 'layout', 'write_multi', 'plotly.subplots', 'make_subplots', 'Path', '__file__', 'parent', 'DATA', 'COLOURS', 'histories', 'geometry', 'build', '__name__']
+  STR: "What the two steering laws actually command, and what it looks like.\n\nThe element histories show the consequence; this shows the cause. Throttle\nand thrust direction are sampled from the real `thrust_command` callables at\nevery exported state, then resolved into the spacecraft's own RTN frame:\n\n    beta   out of plane, Edelbaum's yaw\n    alpha  in plane, measured from along-track toward radial\n\nThe second figure is the same information seen from the spacecraft: one\nrevolution, with the commanded thrust drawn as cones along the path.\n"
+  STR: 'data'
+  STR: 'cape.json'
+  STR: '__main__'
+======================================================================
+### FUNCTION: <module>/histories  args: ['d', 'col']
+  names used: ['make_subplots', 'COLOURS', 'add_trace', 'go', 'Scatter', 'update_layout', 'layout', 'update_xaxes', 'update_yaxes']
+  STR: 'runs'
+  STR: 'rows'
+  STR: 't_d'
+  STR: 'control'
+  STR: 'lines'
+  STR: '%{x:.1f} d<br>%{y:.3g}<extra>'
+  STR: '</extra>'
+  STR: 'Commanded thrust over the transfer &mdash; sampled from the steering laws themselves, not reconstructed'
+  STR: 'mission time, days'
+  STR: 'fraction'
+  STR: 'degrees'
+======================================================================
+### FUNCTION: <module>/geometry  args: ['d']
+  names used: ['go', 'Figure', 'np', 'mgrid', 'pi', 'add_trace', 'Surface', 'cos', 'sin', 'append', 'enumerate', 'array', 'linalg', 'norm', 'len', 'cross', 'Scatter3d', 'MUTED', 'max', 'Cone', 'ELECTRIC', 'update_layout']
+  STR: 'One revolution, thrust drawn as cones, planet-centric.'
+  STR: '#c8d2dc'
+  STR: '#eef1f5'
+  STR: 'skip'
+  STR: 'runs'
+  STR: 'orbits'
+  STR: 'control'
+  STR: 'cols'
+  STR: 'pts'
+  STR: 'throttle'
+  STR: 'u_R'
+  STR: 'u_T'
+  STR: 'u_N'
+  STR: 'lines'
+  STR: 'one revolution'
+  STR: 'absolute'
+  STR: 'tail'
+  STR: 'throttle %{customdata:.2f}<extra></extra>'
+  STR: ', day '
+  STR: 't_d'
+  STR: '.0f'
+  STR: 'update'
+  STR: 'visible'
+  STR: 'title.text'
+  STR: 'One revolution under '
+  STR: ' at day '
+  STR: ' &mdash; cones are the commanded thrust, length is throttle'
+  STR: 'plotly_white'
+  STR: 'size'
+  STR: 'left'
+  STR: 'top'
+  STR: 'container'
+  STR: 'data'
+  STR: 'x, km'
+  STR: 'y, km'
+  STR: 'z, km'
+  STR: 'eye'
+  STR: 'dropdown'
+  STR: 'bottom'
+======================================================================
+### FUNCTION: <module>/build  args: []
+  names used: ['json', 'loads', 'DATA', 'read_text', 'enumerate', 'write_multi', 'histories', 'geometry']
+  STR: 'cols'
+  STR: 'steering'
+  STR: 'Both laws command a unit direction and a throttle. The open-loop law replays a planned yaw schedule and thrusts flat out whenever it is in sunlight; the feedback law recomputes its direction from the current element errors and tapers the throttle as it converges. Everything below is read from those callables directly.'
+  STR: 'In the lower figure the cones point along the commanded thrust and their length scales with throttle, so gaps are eclipse. Switch epochs to see the pattern change as the orbit climbs: the open-loop law keeps a fixed yaw magnitude and flips its sign at the nodes, while the feedback law varies both continuously.'

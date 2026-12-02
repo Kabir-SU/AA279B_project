@@ -144,7 +144,7 @@ _PAGE = """<!doctype html>
 <style>{css}</style></head>
 <body><main>
 <nav class="crumb"><a href="index.html">Deployment figures</a> &rsaquo;
-<a href="steering.html">Steering</a>{crumb}</nav>
+<a href="steering_overview.html">Steering</a>{crumb}</nav>
 <h1>{heading}</h1>
 <p class="lede">{lede}</p>
 {body}

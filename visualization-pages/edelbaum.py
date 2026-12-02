@@ -377,7 +377,7 @@ the plan. On the day-45 epoch, where &beta; has gone past 90&deg;, they lean
                "epochs, which is the check that the reversal really is keyed to the planned "
                "node. Gaps are eclipse."),
 
-        f"""<h2>What it actually achieves</h2>
+        """<h2>What it actually achieves</h2>
 <p>The law is open loop. <code>control.edelbaum_open_loop</code> interpolates
 &beta; and the node out of the stored profile and replays them; nothing reads
 the spacecraft's actual orbit back. So the interesting question is how far the

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Steering overview</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:IBM Plex Sans, system-ui, sans-serif;background:#f7f8fa;color:#15202b;margin:0;line-height:1.65}
+main{max-width:64rem;margin:0 auto;padding:2.5rem 1.25rem 4rem}
+h1{font-size:1.9rem;font-weight:600;letter-spacing:-.02em;margin:0 0 .5rem}
+p.lede{color:#5c6b7a;margin:0 0 .5rem;max-width:64ch;font-size:1.02rem}
+nav.crumb{font-size:.88rem;color:#5c6b7a;margin:0 0 1.5rem}
+nav.crumb a{color:#1f4e79;text-decoration:none}
+nav.crumb a:hover{text-decoration:underline}
+section{margin:2.2rem 0 0}
+section>*{max-width:62ch}
+section>.plot{max-width:none}
+h2{font-size:1.22rem;font-weight:600;margin:0 0 .6rem;color:#15202b;
+letter-spacing:-.01em}
+h3{font-size:1.02rem;font-weight:600;margin:1.4rem 0 .4rem}
+p{margin:0 0 .85rem}
+ul{margin:0 0 .9rem;padding-left:1.15rem}
+li{margin:.25rem 0}
+code{font-family:IBM Plex Mono, ui-monospace, monospace;font-size:.88em;background:#eef1f5;padding:.1em .35em;
+border-radius:3px}
+.plot{background:#fff;border:1px solid #d8dee6;border-radius:6px;margin:1.1rem 0 .3rem;
+padding:.25rem}
+.cap{font-size:.88rem;color:#5c6b7a;margin:.1rem 0 0;max-width:72ch}
+.key{background:#fff;border:1px solid #d8dee6;border-left:3px solid #1f4e79;
+border-radius:4px;padding:.8rem 1rem;margin:1.1rem 0;font-size:.95rem}
+.key strong{color:#1f4e79}
+.warn{border-left-color:#9b2226}
+.warn strong{color:#9b2226}
+table{border-collapse:collapse;font-size:.9rem;margin:1rem 0;width:100%;
+max-width:none;background:#fff}
+th,td{border:1px solid #d8dee6;padding:.4rem .6rem;text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{background:#eef1f5;font-weight:600}
+td.num{font-family:IBM Plex Mono, ui-monospace, monospace;font-size:.86rem}
+footer{color:#5c6b7a;font-size:.88rem;border-top:1px solid #d8dee6;padding-top:1.3rem;
+margin-top:3rem;max-width:none}
+</style></head>
+<body><main>
+<nav class="crumb"><a href="index.html">Deployment figures</a> &rsaquo;
+<a href="steering_overview.html">Steering</a></nav>
+<h1>Steering laws</h1>
+<p class="lede">Four ways to point a low-thrust engine, all behind the same one-line interface. What each one does to an orbit, what it closes on, and which to reach for.</p>
+<section><h2>One contract, four laws</h2>
+<p>Every steering law in this repository is the same kind of object: a
+closure that answers one question, over and over, for as long as the
+propagator runs.</p>
+<p style="text-align:center"><code>command(t, state) &rarr; (throttle,
+direction)</code></p>
+<p>The throttle is a number in [0,&nbsp;1]; the direction is a vector in ECI.
+Mass is carried in the state, so propellant is genuinely spent and the
+propagator cuts thrust at dry mass. Every law gates on eclipse through
+<code>sun.in_earth_shadow</code>, and every law returns the velocity tangent
+as a harmless placeholder direction whenever the throttle is zero.</p>
+<p>That uniformity is the point. Because a law is just a closure, a scenario
+<em>selects</em> one instead of embedding one, and two laws can be compared on
+an identical injection state &mdash; which is exactly what the Cape transfer
+does on two of the pages below.</p>
+<p><code>control.py</code> is explicit that this is an execution layer, not a
+planning result: turning a plan into ECI thrust is its business, and the
+planners upstream do not know how it is done.</p></section>
+<section><div class="plot"><div style="height:400px; width:100%;">                        <script>window.PlotlyConfig = {MathJaxConfig: 'local'};</script>
+        <script charset="utf-8" src="https://cdn.plot.ly/plotly-4.1.1.min.js" integrity="sha256-O24V1F27f8pb0glCkelh3cVHLNiHAJ5gCaVtq2aNch8=" crossorigin="anonymous"></script>                <div id="876dede1-d1e9-44a0-bdbb-9b8aad53ee1b" class="plotly-graph-div" style="height:100%; width:100%;"></div>            <script>                window.PLOTLYENV=window.PLOTLYENV || {};                                if (document.getElementById("876dede1-d1e9-44a0-bdbb-9b8aad53ee1b")) {                    Plotly.newPlot(                        "876dede1-d1e9-44a0-bdbb-9b8aad53ee1b",                        [{"colorscale":[[0.0,"#f2f4f7"],[0.5,"#cfe0ef"],[1.0,"#1f4e79"]],"hovertemplate":"%{y}\u003cbr\u003e%{x}: %{text}\u003cextra\u003e\u003c\u002fextra\u003e","showscale":false,"text":[["planned","ignored","planned","predicted"],["closed","closed","closed","excluded"],["constrained","constrained","constrained","free"],["returned","&mdash;","&mdash;","the product"]],"textfont":{"size":12},"texttemplate":"%{text}","x":["semimajor axis","eccentricity","inclination","RAAN"],"xgap":3,"y":["Edelbaum\u003cbr\u003eopen loop","Ruggiero\u003cbr\u003efeedback","Costate\u003cbr\u003eoptimal","Bang-bang\u003cbr\u003ephasing"],"ygap":3,"z":{"dtype":"f8","bdata":"AAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAA8D8AAAAAAAAAQAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAEAAAAAAAAAAQAAAAAAAAAAAAAAAAAAA8D8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEA=","shape":"4, 4"},"zmax":2,"zmin":0,"type":"heatmap"}],                        {"template":{"data":{"barpolar":[{"marker":{"line":{"color":"white","width":0.5},"pattern":{"fillmode":"overlay","size":10,"solidity":0.2}},"type":"barpolar"}],"bar":[{"error_x":{"color":"#2a3f5f"},"error_y":{"color":"#2a3f5f"},"marker":{"line":{"color":"white","width":0.5},"pattern":{"fillmode":"overlay","size":10,"solidity":0.2}},"type":"bar"}],"carpet":[{"aaxis":{"endlinecolor":"#2a3f5f","gridcolor":"#C8D4E3","linecolor":"#C8D4E3","minorgridcolor":"#C8D4E3","startlinecolor":"#2a3f5f"},"baxis":{"endlinecolor":"#2a3f5f","gridcolor":"#C8D4E3","linecolor":"#C8D4E3","minorgridcolor":"#C8D4E3","startlinecolor":"#2a3f5f"},"type":"carpet"}],"choropleth":[{"colorbar":{"outlinewidth":0,"ticks":""},"type":"choropleth"}],"contourcarpet":[{"colorbar":{"outlinewidth":0,"ticks":""},"type":"contourcarpet"}],"contour":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"contour"}],"heatmap":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"heatmap"}],"histogram2dcontour":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"histogram2dcontour"}],"histogram2d":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"histogram2d"}],"histogram":[{"marker":{"pattern":{"fillmode":"overlay","size":10,"solidity":0.2}},"type":"histogram"}],"mesh3d":[{"colorbar":{"outlinewidth":0,"ticks":""},"type":"mesh3d"}],"parcoords":[{"line":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"parcoords"}],"pie":[{"automargin":true,"type":"pie"}],"scatter3d":[{"line":{"colorbar":{"outlinewidth":0,"ticks":""}},"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scatter3d"}],"scattercarpet":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scattercarpet"}],"scattergeo":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scattergeo"}],"scattergl":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scattergl"}],"scattermap":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scattermap"}],"scatterpolargl":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scatterpolargl"}],"scatterpolar":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scatterpolar"}],"scatter":[{"fillpattern":{"fillmode":"overlay","size":10,"solidity":0.2},"type":"scatter"}],"scatterternary":[{"marker":{"colorbar":{"outlinewidth":0,"ticks":""}},"type":"scatterternary"}],"surface":[{"colorbar":{"outlinewidth":0,"ticks":""},"colorscale":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"type":"surface"}],"table":[{"cells":{"fill":{"color":"#EBF0F8"},"line":{"color":"white"}},"header":{"fill":{"color":"#C8D4E3"},"line":{"color":"white"}},"type":"table"}]},"layout":{"annotationdefaults":{"arrowcolor":"#2a3f5f","arrowhead":0,"arrowwidth":1},"autotypenumbers":"strict","coloraxis":{"colorbar":{"outlinewidth":0,"ticks":""}},"colorscale":{"diverging":[[0,"#8e0152"],[0.1,"#c51b7d"],[0.2,"#de77ae"],[0.3,"#f1b6da"],[0.4,"#fde0ef"],[0.5,"#f7f7f7"],[0.6,"#e6f5d0"],[0.7,"#b8e186"],[0.8,"#7fbc41"],[0.9,"#4d9221"],[1,"#276419"]],"sequential":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]],"sequentialminus":[[0.0,"#0d0887"],[0.1111111111111111,"#46039f"],[0.2222222222222222,"#7201a8"],[0.3333333333333333,"#9c179e"],[0.4444444444444444,"#bd3786"],[0.5555555555555556,"#d8576b"],[0.6666666666666666,"#ed7953"],[0.7777777777777778,"#fb9f3a"],[0.8888888888888888,"#fdca26"],[1.0,"#f0f921"]]},"colorway":["#636efa","#EF553B","#00cc96","#ab63fa","#FFA15A","#19d3f3","#FF6692","#B6E880","#FF97FF","#FECB52"],"font":{"color":"#2a3f5f"},"geo":{"bgcolor":"white","lakecolor":"white","landcolor":"white","showlakes":true,"showland":true,"subunitcolor":"#C8D4E3"},"hoverlabel":{"align":"left"},"hovermode":"closest","paper_bgcolor":"white","plot_bgcolor":"white","polar":{"angularaxis":{"gridcolor":"#EBF0F8","linecolor":"#EBF0F8","ticks":""},"bgcolor":"white","radialaxis":{"gridcolor":"#EBF0F8","linecolor":"#EBF0F8","ticks":""}},"scene":{"xaxis":{"backgroundcolor":"white","gridcolor":"#DFE8F3","gridwidth":2,"linecolor":"#EBF0F8","showbackground":true,"ticks":"","zerolinecolor":"#EBF0F8"},"yaxis":{"backgroundcolor":"white","gridcolor":"#DFE8F3","gridwidth":2,"linecolor":"#EBF0F8","showbackground":true,"ticks":"","zerolinecolor":"#EBF0F8"},"zaxis":{"backgroundcolor":"white","gridcolor":"#DFE8F3","gridwidth":2,"linecolor":"#EBF0F8","showbackground":true,"ticks":"","zerolinecolor":"#EBF0F8"}},"shapedefaults":{"line":{"color":"#2a3f5f"}},"ternary":{"aaxis":{"gridcolor":"#DFE8F3","linecolor":"#A2B1C6","ticks":""},"baxis":{"gridcolor":"#DFE8F3","linecolor":"#A2B1C6","ticks":""},"bgcolor":"white","caxis":{"gridcolor":"#DFE8F3","linecolor":"#A2B1C6","ticks":""}},"title":{"x":0.05},"xaxis":{"automargin":true,"gridcolor":"#EBF0F8","linecolor":"#EBF0F8","ticks":"","title":{"standoff":15},"zerolinecolor":"#EBF0F8","zerolinewidth":2},"yaxis":{"automargin":true,"gridcolor":"#EBF0F8","linecolor":"#EBF0F8","ticks":"","title":{"standoff":15},"zerolinecolor":"#EBF0F8","zerolinewidth":2}}},"title":{"font":{"family":"IBM Plex Sans, system-ui, sans-serif","size":18},"text":"What each law actually closes on","x":0.01,"xanchor":"left","y":0.97,"yanchor":"top","yref":"container","automargin":true},"font":{"family":"IBM Plex Sans, system-ui, sans-serif","size":13,"color":"#15202b"},"xaxis":{"title":{"text":""},"gridcolor":"#d8dee6","zeroline":false},"yaxis":{"title":{"text":""},"gridcolor":"#d8dee6","zeroline":false,"autorange":"reversed"},"margin":{"l":150,"r":40,"t":100,"b":60},"legend":{"x":1.02,"xanchor":"left","y":1,"yanchor":"top","bgcolor":"rgba(255,255,255,0.85)","borderwidth":0},"hovermode":"x unified","plot_bgcolor":"white","paper_bgcolor":"white","height":400},                        {"displaylogo": false, "responsive": true}                    )                };            </script>        </div></div><p class="cap">Dark means the law drives that element to a target and will spend thrust to hold it. Pale means the element is predicted, returned to its starting value, or otherwise handled without being closed on. White means the law does not address it at all.</p></section>
+<section><p>The gap in that chart is the whole architecture. No single law
+covers all four elements, and the two that could have &mdash; Ruggiero and the
+costate law &mdash; <em>deliberately</em> leave RAAN out. The repository buys
+the node two other ways: with launch timing, by rotating the injection
+longitude so the entire transfer rotates with it, and with the J2 phasing
+manoeuvre on the fourth page. The measurement that settled it is recorded in
+<code>control.py</code>: steering the node with thrust, by offsetting the
+inclination switch 60&deg;, dropped achieved inclination from 54.94&deg; to
+33.88&deg;.</p>
+
+<h2>The four</h2>
+<table>
+<tr><th>law</th><th>steering freedom</th><th>responds to state?</th>
+<th>gives a plan?</th><th>worked example</th></tr>
+<tr><td><a href="edelbaum.html">Edelbaum open loop</a></td>
+<td>one yaw angle &beta;, reversed each half revolution</td>
+<td>no &mdash; replays a stored profile</td>
+<td><strong>yes</strong>, in under a second</td>
+<td class="num">decayed at 49.1 d</td></tr>
+<tr><td><a href="ruggiero.html">Ruggiero feedback</a></td>
+<td>blend of three per-element optimal directions</td>
+<td><strong>yes</strong> &mdash; recomputed every step</td>
+<td>no</td>
+<td class="num">arrived, e = 0.00092</td></tr>
+<tr><td><a href="costate.html">Costate optimal</a></td>
+<td>pitch &alpha; and yaw &beta; from minimising a Hamiltonian</td>
+<td>no &mdash; replays an optimized schedule</td>
+<td><strong>yes</strong>, after an NLP</td>
+<td class="num">204.6 d, 5.89 km/s</td></tr>
+<tr><td><a href="phasing.html">Bang-bang phasing</a></td>
+<td>none &mdash; thrust is &plusmn;along-track</td>
+<td>no &mdash; it is a clock</td>
+<td><strong>yes</strong>, closed form</td>
+<td class="num">&le; 1.37&deg; node error</td></tr>
+</table>
+
+<h2>Which one to reach for</h2>
+<ul>
+<li><strong>Sizing a mission before flying anything</strong> &rarr; Edelbaum.
+It is the only law that answers "what will this cost and how long will it
+take" without a propagator, and it answers in under a second. The Cape
+transfer's 9.04&nbsp;km/s and 49.9-day estimate came from it, and both were
+roughly right even though the open-loop flight failed.</li>
+<li><strong>Actually flying a long transfer</strong> &rarr; Ruggiero. It is
+the only one of the four with a restoring term for every element it cares
+about. On the identical Cape injection state, open loop grew eccentricity to
+0.102 and hit the decay guard; feedback arrived with
+0.00092, at a cost of 38
+extra kg and 36 extra days.</li>
+<li><strong>Flying a short transfer cheaply</strong> &rarr; Edelbaum again.
+With only 7.8&deg; of plane change over 9 days, the Vandenberg case arrives on
+27&nbsp;kg with e&nbsp;=&nbsp;0.0017. Feedback also works there and costs
+41&nbsp;kg for an orbit that was already good enough.</li>
+<li><strong>Asking what the best possible transfer looks like</strong> &rarr;
+the costate law. It is the only one that claims optimality. It is also the
+slowest to run and, as its page shows, the least ready to fly as-is &mdash;
+the averaged answer validates in the full simulator at e&nbsp;=&nbsp;0.056.</li>
+<li><strong>Spreading a constellation in RAAN</strong> &rarr; phasing, and it
+is not close. 153&nbsp;kg moved six satellites across 300&deg; of
+node. Thrusting the node directly would cost more than the transfers
+did.</li>
+</ul>
+
+<div class="key"><strong>The recurring lesson.</strong> Three of these four
+laws are open loop, and two of the three get into trouble for the same
+structural reason: an averaged or planned model cannot see what thrusting on
+part of a revolution does to the <em>shape</em> of the orbit. Edelbaum's
+eccentricity grows until perigee hits the atmosphere; the costate solution
+validates at e&nbsp;=&nbsp;0.056 in ECI having planned for zero. Only the
+feedback law has a term that pushes back, and the phasing law sidesteps the
+problem entirely by never leaving the along-track direction.</div>
+
+<p>Each page below opens with the mechanism &mdash; what the law does to an
+orbit, built from the repository's own functions &mdash; and then shows what
+it did in a real propagation.</p>
+<ul>
+<li><a href="edelbaum.html"><strong>Edelbaum open-loop steering</strong></a>
+&mdash; one yaw angle, a reversal every half revolution, and a 3-D look at
+the thrust cone that makes plane change accumulate.</li>
+<li><a href="ruggiero.html"><strong>Ruggiero feedback steering</strong></a>
+&mdash; three elements competing for one thrust vector, resolved by weighting
+each by how long it would take to fix.</li>
+<li><a href="costate.html"><strong>Costate optimal steering</strong></a>
+&mdash; prices on each element, a Hamiltonian minimised in closed form, and
+an SLSQP search for the prices.</li>
+<li><a href="phasing.html"><strong>Bang-bang phasing</strong></a> &mdash; no
+steering at all: let J2 rotate the planes and just pay for the altitude
+change.</li>
+</ul></section>
+<footer>Every figure is generated from the repository's own functions. Rebuild with <code>PYTHONPATH=. python3 visualization-pages/build.py</code>.</footer>
+</main></body></html>

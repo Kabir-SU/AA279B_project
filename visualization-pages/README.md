@@ -21,6 +21,29 @@ open visualization-pages/index.html
 | `steering.html` | Throttle and thrust direction over time, plus one revolution in 3-D |
 | `walker_shell.html` | The 24/6/1 shell in 3-D with one satellite's measured slot error |
 
+## Steering explainers
+
+A second set, longer-form: prose and figures interleaved rather than one
+figure with a caption. Each opens with the mechanism — what the law does to
+an orbit, built from the repository's own functions — and then shows what it
+did in a real propagation.
+
+| Page | Shows |
+|---|---|
+| `steering_overview.html` | The shared contract, what each law closes on, which to reach for |
+| `edelbaum.html` | The yaw profile, the thrust cone in 3-D, and the uncontrolled eccentricity |
+| `ruggiero.html` | Three elements competing for one thrust vector, resolved by time-to-go |
+| `costate.html` | Pitch and yaw from a Hamiltonian, and the costates SLSQP found |
+| `phasing.html` | Bang-bang trapezoids, J2 nodal drift, and the planner's systematic bias |
+
+These use `_style.write_page`, which interleaves prose sections with figure
+cards; the single-figure pages above keep using `write`/`write_multi`.
+
+The phasing page's module is `j2_phasing.py`, not `phasing.py`: `build.py`
+puts this directory first on `sys.path`, so a `phasing.py` here would shadow
+the repository's own `phasing` module, which `phasing_ms`, `scenarios` and
+`export_phasing` all import.
+
 ## Data
 
 `data/cape.json` holds two propagated Cape → SSO trajectories, 500 samples
@@ -34,6 +57,25 @@ the steering laws or `scenarios/_sso.py` change:
 ```bash
 PYTHONPATH=. python3 visualization-pages/export_cape.py
 ```
+
+`data/costate.json` holds the Kluever Case A solution for `costate.html`:
+the averaged NLP result, 41 samples of elements and costates, and five
+one-revolution sweeps of the steering angles in both the quasi-circular and
+complete forms. About 100 seconds, almost all of it SLSQP.
+
+`data/phasing.json` holds the six-satellite RAAN-phasing run for
+`phasing.html` — 600 samples each of semimajor axis, node, nodal rate and
+mass, plus the closed-form plan. About 60 seconds.
+
+```bash
+PYTHONPATH=. python3 visualization-pages/export_costate.py
+PYTHONPATH=. python3 visualization-pages/export_phasing.py
+```
+
+Both reproduce the numbers in `scenarios/results.md` exactly — Case A at
+204.638 d and Δv 5.8946 km/s, the phasing errors at +0.249° through
++1.374° — which is the check that they are running the same code the
+scenarios do.
 
 ## Why osculating orbits, not flown paths
 
