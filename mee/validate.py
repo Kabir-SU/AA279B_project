@@ -132,3 +132,69 @@ def eci_mean_elements(times, states, window=None):
         p, f, g, h, k, L = mee.rv_to_mee(states[i, :3, :].T, states[i, 3:, :].T)
         out[i] = np.stack([p, f, g, h, k, L, mee.true_to_mean_longitude(f, g, L)], -1)
     return out
+
+
+# --------------------------------------------------------------------------
+def _validate_one(args):
+    path, rtol = args
+    import os
+    os.environ.setdefault("OMP_NUM_THREADS", "1")
+    from mee.plots import timeline
+    from astro import wrap_to_pi
+    d = dict(np.load(path, allow_pickle=True))
+    s = {k: (v.item() if v.ndim == 0 else v) for k, v in d.items()}
+    t_av, Y = timeline(s)
+    t_av, idx = np.unique(t_av, return_index=True)
+    Y = Y[idx]
+    r, v = osculating_start(s["y0"], s["jd0"])
+    sat = Satellite(r=r, v=v, mass=float(s["y0"][6]), area=1.0, name=s["name"])
+    sc = av.Spacecraft(s["thrust_N"], s["isp_s"])
+    lam, m, eta, win = solution_callables(s)
+    tf = steering_thrust_fn(lam, m, sc, True, s["jd0"], eta_of_t=eta, t_window=win)
+    sim = Simulator([sat], perturbations=("J2",), earth_rotation=False, rtol=rtol, atol=rtol,
+                    thrust_fn=tf)
+    t, st = sim.propagate((0.0, t_av[-1]), t_eval=t_av)
+    E = eci_mean_elements(t, st)[0]
+    a_e = E[:, 0] / (1 - E[:, 1] ** 2 - E[:, 2] ** 2)
+    a_a = Y[:, 0] / (1 - Y[:, 1] ** 2 - Y[:, 2] ** 2)
+    inc = lambda X: 2 * np.arctan(np.hypot(X[:, 3], X[:, 4]))
+    raan = lambda X: np.arctan2(X[:, 4], X[:, 3])
+    err = np.stack([a_e - a_a, np.rad2deg(inc(E) - inc(Y)),
+                    np.rad2deg(wrap_to_pi(raan(E) - raan(Y))),
+                    np.rad2deg(wrap_to_pi(E[:, 6] - Y[:, 5]))], -1)
+    return s["name"], t, err
+
+
+def main():
+    """ECI re-propagation of saved solutions (stage S8).
+
+        python -m mee.validate --tag base --names p0k0_fuel p0k0_dose ...
+    """
+    import argparse, time
+    from multiprocessing import Pool
+    from pathlib import Path
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tag", default="base")
+    ap.add_argument("--names", nargs="*", default=None)
+    ap.add_argument("--rtol", type=float, default=1e-9)
+    ap.add_argument("--workers", type=int, default=8)
+    a = ap.parse_args()
+    res = Path(__file__).parent / "results" / a.tag
+    names = a.names or [f"p{j}k0_{key}" for j in range(6) for key in ("fuel", "dose")]
+    paths = [res / f"{n}.npz" for n in names if (res / f"{n}.npz").exists()]
+    t0 = time.time()
+    with Pool(min(a.workers, len(paths))) as pool:
+        out = pool.map(_validate_one, [(p, a.rtol) for p in paths])
+    arrs = {"names": np.array([o[0] for o in out])}
+    for i, (_, t, err) in enumerate(out):
+        arrs[f"t{i}"], arrs[f"err{i}"] = t, err
+    np.savez(res / "eci_validation.npz", **arrs)
+    for nm, t, err in out:
+        print(f"{nm:<14} final errors: da={err[-1,0]:+8.2f} km di={err[-1,1]:+.4f} deg "
+              f"dRAAN={err[-1,2]:+.3f} deg dell={err[-1,3]:+8.2f} deg | "
+              f"max|dRAAN|={np.abs(err[:,2]).max():.3f} max|dell|={np.abs(err[:,3]).max():.1f}")
+    print(f"{time.time()-t0:.0f} s")
+
+
+if __name__ == "__main__":
+    main()
