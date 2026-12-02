@@ -57,6 +57,11 @@ See `plots/drag/histories_plane3.png`.
 - It then parks near 12 000 km, in the gap between the belts (~0.6 rad/day vs ~1 rad/day at GPS), and finishes the raise just before T_ops.
 - The overnight no-drag min-dose paths instead over-raised apogee above GPS (to ~30 000 km). None of the drag solutions do.
 
+**Animations** of all 24 satellites raising: `plots/drag/anim_fuel.mp4`, `anim_knee.mp4` and `anim_dose.mp4` (19 s each, `python -m mee.animate --tag drag`).
+- Each shows the 3D mean orbits and positions colored by plane, mean altitude over the Badavi dose-rate band, and accumulated dose per satellite.
+- Frames are one GPS period apart, so satellites in their MEO slots appear to stand still while LEO satellites jump around their orbits.
+- Positions come from the mean (orbit-averaged) elements.
+
 **Attribution caveat:** two things changed between `base` and `drag`. One is the physics (drag plus the 200 km floor); the other is the optimizer (exact gradients, which find different and often slightly better local optima). I have not separated them. A no-drag JAX run (`--cd-area 0`, ~40 min) would.
 
 ### ECI open-loop validation (slot 0, J2 + drag + Earth rotation + cylindrical shadow)
