@@ -36,7 +36,6 @@ T_TAIL = 15.0 * DAY_TO_SEC                              # no-thrust validation t
 ECLIPSE = False
 DEPARTURE_DATE_JD = JD_J2000
 PARKING_RAAN = 0.0
-USE_MS = False                                           # multiple shooting (sim-truth) vs closed-form
 DRY_MASS = 600.0                                         # propellant floor [kg]
 
 # All-positive spread: every sat burns up above parking (no sub-Earth dip).
@@ -44,18 +43,24 @@ DRY_MASS = 600.0                                         # propellant floor [kg]
 TARGET_DELTA_RAAN_DEG = np.array([0.0, 60.0, 120.0, 180.0, 240.0, 300.0])
 
 
-def run(show=True, constant_accel=False):
-    out_dir = PLOT_DIR / NAME
+def run(show=True, constant_accel=False, ms=False):
+    # The MS planner writes alongside, not over, the closed-form figures: the
+    # two differ precisely in the bias this module removes, and results.md
+    # records the closed-form numbers.
+    out_dir = PLOT_DIR / (NAME + "_ms" if ms else NAME)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     targets = np.deg2rad(TARGET_DELTA_RAAN_DEG)
-    if USE_MS:
+    if ms:
         from phasing_ms import plan_trapezoid_ms
         print(f"[1/3] MS planner — per-sat 2D root-find with real sim ({len(targets)} sats, "
               f"T_total={T_TOTAL/DAY_TO_SEC:.1f} d, eclipse={ECLIPSE})")
         plan = plan_trapezoid_ms(PARKING, targets, T_TOTAL, THRUST_PARAMS, MASS_0,
                                  eclipse=ECLIPSE, departure_date=DEPARTURE_DATE_JD,
-                                 parking_raan=PARKING_RAAN, verbose=True)
+                                 parking_raan=PARKING_RAAN,
+                                 perturbations=("J2",), earth_rotation=False,
+                                 constant_accel=constant_accel,
+                                 dry_mass=DRY_MASS, verbose=True)
     else:
         plan = plan_trapezoid(PARKING, targets, T_TOTAL, THRUST_PARAMS, MASS_0,
                               eclipse=ECLIPSE, departure_date=DEPARTURE_DATE_JD,
@@ -249,8 +254,14 @@ def main():
              "reproducing the originating branch, whose propagator did not "
              "deplete mass. Default lets acceleration rise as propellant burns.",
     )
+    parser.add_argument(
+        "--ms", action="store_true",
+        help="Solve burn durations by per-satellite root-find against the real "
+             "sim (phasing_ms) instead of the closed form. Removes the Jensen "
+             "and mass-depletion biases; costs minutes instead of seconds.",
+    )
     args = parser.parse_args()
-    run(show=not args.no_show, constant_accel=args.constant_accel)
+    run(show=not args.no_show, constant_accel=args.constant_accel, ms=args.ms)
 
 
 if __name__ == "__main__":
