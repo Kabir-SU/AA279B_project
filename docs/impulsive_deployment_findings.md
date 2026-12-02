@@ -233,8 +233,8 @@ Two consequences:
   launches inject far higher and carry a dedicated upper stage.
 
 The comparison against low thrust is now *definable*, both sides stated as
-delivered payload for a given launch mass, but still blocked on the low-thrust
-branch reaching its target orbit (open item 9).
+delivered payload for a given launch mass. The low-thrust branch now reaches
+its target `a`, `e` and `i`; what it still lacks is slot phasing (open item 9).
 
 ---
 
@@ -781,15 +781,18 @@ Also carried one line each, with the low-thrust work, in
    unvalidated, and every low-thrust number in this repository rests on it.
    §7.5.
 9. **Compare against low thrust.** §6.6 is the curve to lay over the
-   low-thrust branch, which is not ready: its run ends at e = 0.15,
-   i = 50.7 deg and 141 deg of phase error, from open-loop Edelbaum steering
-   that cannot recover from eclipse-driven eccentricity growth.
-10. **Validating `planner.py` would not fix that.** Both sides of the Apa
-   reproduction are the same averaged, quasi-circular model, which has no
-   eccentricity state to get wrong — Kluever notes the Edelbaum solution
-   "does not accurately predict the eccentricity history". The e = 0.15
-   failure is model adequacy, not implementation, and needs closed-loop
-   steering.
+   low-thrust branch. The orbit is no longer the obstacle:
+   `control.ruggiero_feedback` closes to 20198 km, e = 1e-4, i = 54.94 deg by
+   day 60, against the open-loop law's e = 0.15 and i = 50.7 deg. What blocks
+   the comparison now is **slot phase**, still uncontrolled at 162 deg, and
+   the absence of an inert-mass model on the low-thrust side.
+10. ~~**Validating `planner.py` would not fix that.**~~ **Borne out.** The
+   e = 0.15 failure was model adequacy, not implementation: the averaged
+   quasi-circular model has no eccentricity state to get wrong, and
+   closed-loop steering fixed it without touching `planner.py`. Item 8 stands
+   on its own terms, but `avg.py` now supplies independent corroboration —
+   an unrelated averaged model reproducing a *different* paper's published
+   case (Kluever Case A, 2.8% on time, 0.7% on mass ratio).
 
 Closed during the audit: the mass model (§3), `calibrate_transfer` on both
 branches of `gps_impulsive_drift` (§6.5), the deadline sweep

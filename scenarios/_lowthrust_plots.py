@@ -336,8 +336,16 @@ def _plot_illuminated_fraction(result, out_dir, n_theta=72):
 
 
 def _orbit_curve_from_theta(a, e, inc, Om, om, thetas):
+    """ECI positions at the given true anomalies for a Keplerian orbit.
+
+    avg.py carries eccentricity as a scalar, which is singular at e = 0. A
+    circular-to-circular transfer rides that point for its whole duration,
+    so the averaged solution wanders a few parts in 1e3 either side of zero
+    -- harmless for the dynamics, but astro.solve_kepler requires
+    0 <= e < 1 and raises. At this magnitude a negative e is numerically
+    zero and draws the same circle.
+    """
     e = max(e, 0.0)
-    """ECI positions at the given true anomalies for a Keplerian orbit."""
     n = len(thetas)
     pts = np.empty((n, 3))
     for k, th in enumerate(thetas):

@@ -88,9 +88,9 @@ Report fuel per satellite and total fuel, last arrival time, final plane and pha
 - `sim.py` and `dynamics.py` already support finite thrust, mass depletion, dry-mass cutoff, J2, and drag. ~~README's deferred low-thrust statement is outdated.~~ **Resolved:** the README now lists both planners and no longer defers low-thrust actuation.
 - ~~`planner.py:12` uses `OMEGA_EARTH` in the secular J2 coefficient.~~ **Resolved:** `planner.algorithm_1` step 21 uses `np.sqrt(mu / a[j] ** 3)`. Earth's spin now appears only in the atmosphere-relative velocity, as it should. The argument-of-latitude rate used for slot targeting carries the Keplerian `n` term via `astro.latitude_rate`.
 - `plan.md` describes selecting element offsets to obtain desired relative rates. This is a useful reduced planning problem, but finite burn durations, mass depletion, coupled RAAN/phase evolution, and moving terminal slots must be included before it represents low-thrust deployment.
-- The inspected model has no Sun/eclipse availability calculation. ~~`Thruster.min_thrust` is stored but `force()` currently scales continuously from zero to maximum.~~ **Resolved:** `Thruster.force()` now applies `min_thrust` as a deadband, returning zero below the minimum operating point; it defaults to 0, which leaves a plain linear throttle. Discrete throttle levels would still need explicit implementation.
+- ~~The inspected model has no Sun/eclipse availability calculation.~~ **Resolved:** `sun.py` carries a Vallado Alg. 29 ephemeris and a cylindrical shadow test, used by the controller, both planners and the eclipse-gated averaged model. ~~`Thruster.min_thrust` is stored but `force()` currently scales continuously from zero to maximum.~~ **Resolved:** `Thruster.force()` now applies `min_thrust` as a deadband. Discrete throttle levels would still need explicit implementation.
 
-This section was an assessment only; the items marked **Resolved** were fixed later, in the audit pass recorded in `FIX.md` and `FIX2.md`.
+This section was an assessment only; the items marked **Resolved** were fixed in the later audit pass.
 
 ## Focused research question
 
@@ -113,21 +113,48 @@ Evidence for every claim is cited inline; nothing here is speculative.
 ### 1. Low-thrust steering — the blocker
 
 1. ~~Replace the open-loop beta interpolation with Gauss-variational feedback.~~ **Done.** `control.ruggiero_feedback`, selected by `gps_deployment --control {open-loop,ruggiero}`. Converges a, e and i by day 60 (20198 km, e = 1e-4, i = 54.94 deg) for 134 kg against the open-loop law's 124 kg over 48.7 days.
-2. Bring eccentricity into the controlled set: runs end at e = 0.12-0.15 against Apa's Assumption 1 of e <= 0.05.
-3. Handle eclipse inside the controller rather than by zeroing throttle (Kluever); the thrust blackout is what grows the eccentricity.
+2. ~~Bring eccentricity into the controlled set: runs end at e = 0.12-0.15 against Apa's Assumption 1 of e <= 0.05.~~ **Done** by item 1: `ruggiero_feedback` reaches e = 1e-4. Open-loop still ends at e = 0.15, and `cape_canaveral_sso` still decays at the 120 km guard for exactly that reason — the controller is not yet wired into the SSO scenarios.
+3. Handle eclipse inside the controller rather than by zeroing throttle (Kluever). `ruggiero_feedback` still zeroes throttle in shadow; it recovers because it redirects afterwards, not because the blackout is modelled.
 4. ~~Benchmark Varga's equinoctial Q-law against Ruggiero.~~ **Tried and removed.** It closed the node well (0.06 deg against Ruggiero's ~44) but its weights did not transfer between target planes, and the node is cheaper to buy with launch timing than with thrust. Kept out of the tree rather than carried unused; see git history if it is wanted back.
 5. ~~Retire `control.circularization_weight`.~~ **Removed.** It was a throttle weight, never a steering change, so it could only subtract: measured on satellite 4 it bought 10% in e and cost 32 deg of inclination, 2700 km of altitude, and 48 kg of unburnt propellant, having zeroed the throttle for the final 13 days. The eccentricity-barrier idea survives as `ruggiero_feedback`'s `eccentricity_gain`, which redirects thrust instead of withholding it.
 6. Keep `planner.algorithm_1` as the plan generator: it hits its own endpoints to 5e-11 km and 3e-14 deg over eight raise/lower cases, so the failure is execution, not the averaged arc.
 
 ### 2. Low-thrust phasing — a second, independent failure
 
-7. Add a slot-targeting layer; the planner states it does not target final phase, and runs finish 127-141 deg out.
-8. Decide whether phase is closed inside the controller or by a terminal drift, the low-thrust counterpart of `deployment.plan_phasing`.
+7. Add a slot-targeting layer; the planner states it does not target final phase. Open-loop finishes 141 deg out, `ruggiero` 162 deg — closing a, e and i does not help the phase, and costs some of it.
+8. ~~Decide whether phase is closed inside the controller or by a terminal drift, the low-thrust counterpart of `deployment.plan_phasing`.~~ **Decided for RAAN, open for slot phase.** `phasing.py` buys RAAN by a terminal differential-J2 drift, sequentially rather than inside the controller. The same trapezoid should give slot phase through the mean-motion term, which is not implemented.
 9. Note that fixing eccentricity will not move the phase error: they are separate defects bundled in one output line.
+
+### 2b. RAAN phasing — mostly solved, one cheap fix left
+
+Merged from the `kabir` branch: `phasing.py` buys RAAN by a differential-J2
+trapezoid in semimajor axis, `phasing_ms.py` solves the same per satellite
+against the real sim (`raan_phasing --ms`).
+
+| ΔΩ | closed form | `--ms` |
+|---|---|---|
+| 60° | 0.386° | 0.060° |
+| 180° | 1.619° | 0.015° |
+| 300° | **3.444°** | **0.119°** |
+
+7b. **Make `plan_trapezoid` mass-aware — the cheap two-thirds.** Run with
+   `--constant-accel`, which reproduces the originating branch's massless
+   propagator, the worst-case error is 1.264°; with real mass depletion it
+   is 3.444°. So of that error **1.264° is Jensen's inequality on the convex
+   Ω̇(a) and 2.18° is a planner/propagator inconsistency this repo
+   introduced** by depleting mass while `plan_trapezoid` still assumes a
+   constant `a_T`. Jensen needs the real sim (`phasing_ms`, ~40 min);
+   the mass term does not — integrating `m(t) = m_0 − ṁt` through the
+   existing closed form removes the larger share in seconds, and would let
+   the default scenario record good numbers.
+7c. Extend the same trapezoid to slot phase through its mean-motion term;
+   that is item 7's missing layer, and the mechanism is already written.
 
 ### 3. Apa validation — after the steering works
 
-10. Re-read Apa §4 and §6.1 to find why the paper's per-leg times sit below the 150 d cap while `algorithm_2` pins to it (findings §7.5).
+10. Re-read Apa §4 and §6.1 to find why the paper's per-leg times sit below the 150 d cap while `algorithm_2` pins to it (findings §7.5). Independent corroboration now exists from a different direction: `avg.py` + `optimize.py` (Kluever averaged VOP + SLSQP over costates, merged from `kabir`) reproduce Kluever Case A at **204.6 d / m_f/m_0 0.8335** against the paper's **199.0 d / 0.8392** — 2.8% and 0.7%. That is a second averaged model hitting a *published* case, which `planner.py` still has not done.
+10b. Carry eccentricity through the ECI validation. Case A's averaged plan ends at e = 0.0001 but the propagated trajectory reaches **e = 0.0561**: quasi-circular steering does not control `e`, and bang-bang thrust with eclipse drives it up — the same mechanism that defeats `cape_canaveral_sso`. This is the concrete case for pairing `optimize.py` as planner with `ruggiero_feedback` as executor.
+10c. Fold `_lowthrust_plots._plot_eci_elements` and `_plot_trajectory_3d` into `plots.plot_elements` / `plot_trajectories_3d`; they duplicate panels this repo already has. Its other four panels (averaged elements, costates, averaged-vs-ECI overlay, illuminated fraction) have no equivalent and are why the module was kept.
 11. Resolve the Apa Eq. (15) phasing factor of 2 against Edelbaum (1961), which the repo currently takes un-doubled.
 12. Treat this as blocking only the thrust-drift-thrust outer loop (`low_thrust_drift.py`), not `gps_deployment.py`, which uses `algorithm_1` alone.
 

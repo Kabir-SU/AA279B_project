@@ -55,8 +55,9 @@ summary(times, states, sats, name="my_run")
 ```
 
 ## Thrust commands
-Continuous throttle (optimizer can restruct like `[0, 0.25, 0.5, 0.75, 1]` when needed).
-Thrust is off unless a satellite has a `thrust_command` callback (piecewise basically).
+A satellite thrusts only when given a `thrust_command(t, state) -> (throttle, direction)`
+callback; throttle is continuous in [0, 1] and `Thruster.min_thrust` acts as a deadband
+below which it returns zero. Mass is depleted in the propagator and stops at `dry_mass`.
 
 ## Impulsive deployment
 
@@ -137,11 +138,15 @@ Then: `python -m scenarios.my_scenario`.
 | `planner.py` | Averaged low-thrust planning: Edelbaum powered arcs, Apa Algorithms 1-2, drift-orbit optimization |
 | `impulsive_planner.py` | Impulsive mirror of `planner.py`, same architecture with patched-conic arcs |
 | `control.py` | Thrust steering laws: the execution layer turning a plan into `(throttle, direction)` |
+| `phasing.py` | RAAN phasing by differential J2 drift: closed-form trapezoid in semimajor axis |
+| `phasing_ms.py` | Same, solved per satellite against the real sim; removes the closed form's bias |
+| `avg.py` | Orbital-averaged Gauss VOP (Kluever) with quasi-circular steering and eclipse gating |
+| `optimize.py` | SLSQP over costate nodes on top of `avg.py`; minimum-time or minimum-fuel transfers |
 | `sun.py` | Low-precision Sun ephemeris (Vallado 4e Alg. 29) and cylindrical Earth-shadow test |
 | `plots.py` | `plot_trajectories_3d`, `plot_elements`, `plot_altitude`, `plot_ground_tracks`, `summary()` |
 | `example.py` | Printed verification demos (the enforced checks live in `tests/`) |
 | `regenerate_plots.py` | Re-runs every scenario to rebuild the figures under `scenarios/plots/` |
-| `tests/` | pytest suite: element conversions, propagator, transfers, phasing closure |
+| `tests/` | pytest suite: element conversions, propagator, transfers, phasing closure, steering, Sun/eclipse |
 | `scenarios/` | One script per scenario; outputs land in `scenarios/plots/` |
 
 ## Model notes
@@ -153,7 +158,9 @@ Then: `python -m scenarios.my_scenario`.
 - **Atmosphere**: Vallado Table 8-4 piecewise exponential, 0-1000 km. Returns zero above.
 - **Drag**: `a = -½ρ(C_dA/m)|v_rel|v_rel` with `v_rel = v − ω_⊕ × r` (toggle via `earth_rotation=False`).
 - **Walker**: standard T/P/F — RAAN spacing 360°/P, in-plane spacing 360°/(T/P), inter-plane phase F·360°/T.
-- Gauss-variational feedback steering
+- **Steering**: `control.ruggiero_feedback` closes on target `a`, `e`, `i` from the
+  Gauss equations (Ruggiero Tables 1 and 4). RAAN is deliberately not controlled —
+  it is cheaper as a separate drift maneuver (`phasing.py`).
 
 ## Status
 
@@ -161,9 +168,12 @@ Then: `python -m scenarios.my_scenario`.
 |---|---|
 | Impulsive deployment | Working, propagator-validated on all six planes |
 | Impulsive deployment with noise | Not started |
-| Low-thrust orbit change | Implemented, **not working**: runs end at e ~ 0.13 and 130 deg of phase error |
+| Low-thrust orbit change | **a, e, i work**: `ruggiero` closes to 20198 km, e = 1e-4, i = 54.94 deg by day 60. Open-loop still ends at e = 0.15 |
+| Low-thrust RAAN | Separate maneuver (`phasing.py`), not the controller. Closed form 3.4 deg worst, `--ms` 0.12 deg |
+| Low-thrust slot phase | **Not controlled**: runs finish 162 deg out |
+| Averaged planning | `avg.py` reproduces Kluever Case A to 2.8% on time, 0.7% on mass ratio |
 | Low-thrust orbit change with noise | Not started |
-| Comparison | Blocked on the low-thrust branch reaching its target orbit |
+| Comparison | Unblocked for a, e, i; still needs slot phasing |
 
 Next steps are one line each in
 [docs/low_thrust_constellation_research.md § Next branch](docs/low_thrust_constellation_research.md#next-branch-work-items).
