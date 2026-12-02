@@ -106,7 +106,8 @@ def run(prob, z0, maxiter=300):
 # --------------------------------------------------------------------------
 def initial_guess(prob, ref, w0):
     """Sequential 1-D fixes: dt for p, w for RAAN, then w nudge for ell."""
-    lam = ref["lam_nodes"]
+    lam = np.zeros_like(ref["lam_nodes"])
+    lam[:, 0] = 1.0                                       # clean tangential spiral
     tgt = prob.targets
     raan_t = np.arctan2(tgt["k"], tgt["h"])
     day = DAY_TO_SEC
@@ -145,55 +146,95 @@ def polish(prob5, raw, tgt):
     return s
 
 
-def solve_slot(j, k, ref, t_ops, ref_end, plane_raw=None, branch=0):
-    """All solves for slot (j, k). For k>0 warm-start from the plane's k=0 raw sols.
+EPS_STEP = 0.06        # fraction of the min-fuel dose per epsilon step
+EPS_MAX_STEPS = 8
 
-    Optimisation stages (fuel, dose, eps-sweep) target p, f, g, h, k only; the
-    wrapped mean-longitude constraint is restored afterwards by a phase polish
-    (sub-hour departure shift + feasibility solve). Returns the raw solutions.
+
+def ok(s):
+    return s is not None and s["resid_norm"] < 1e-5
+
+
+def promote(s, name):
+    """Save a copy of a solution under a canonical name (eps{i}, dose)."""
+    c = dict(s)
+    c["name"] = name
+    save(c)
+    return c
+
+
+def solve_slot(j, k, ref, t_ops, ref_end, plane_raw=None, branch=0):
+    """All solves for slot (j, k).
+
+    feas : full-thrust (no coasting) solution meeting all six targets.
+    fuel : min propellant with effectivity coasting.
+    eps* : min propellant s.t. dose <= eps, eps stepped DOWN from the min-fuel
+           dose (k = 0) or taken from the plane's k = 0 levels (k > 0).
+    dose : the lowest-dose epsilon point reached (min-dose endpoint).
+    Optimisation stages target p, f, g, h, k only; the wrapped mean-longitude
+    constraint is restored by a phase polish (sub-hour departure shift +
+    feasibility solve). For k > 0 every stage warm-starts from k = 0 with the
+    in-plane departure offset. Returns a dict of polished solutions.
     """
     tgt = C.slot_targets(ref_end, j, k)
     tgt5 = {key: v for key, v in tgt.items() if key != "ell"}
     tag = f"p{j}k{k}" + (f"b{branch}" if branch else "")
     meta = {"plane": j, "slot": k, "branch": branch, "t_ops": t_ops}
     dw = C.phase_offset_wait(k)
-    raw = {}
+    out = {}
+
+    def shifted(prob, s):
+        return prob.pack(s["w"] + dw, s["dt"], s["lam_nodes"], s["eta_nodes"])
 
     feas = problem(tgt, t_ops, f"{tag}_feas", meta=meta)
     if plane_raw is None:
         z0 = initial_guess(feas, ref, C.wait_guess(j, branch))
     else:
-        b = plane_raw["feas"]
-        z0 = feas.pack(b["w"] + dw, b["dt"], b["lam_nodes"], None)
-    s_feas = run(feas, z0)
+        z0 = shifted(feas, plane_raw["feas"])
+    out["feas"] = run(feas, z0, maxiter=500)
 
-    p5, z_fuel = nlp.with_eta(replace(feas, targets=tgt5), s_feas["z"],
+    p5, z_fuel = nlp.with_eta(replace(feas, targets=tgt5), out["feas"]["z"],
                               objective="fuel", name=f"{tag}_fuel_raw")
+    if plane_raw is not None:
+        z_fuel = shifted(p5, plane_raw["fuel"])
+    raw = run(p5, z_fuel)
+    out["fuel"] = polish(p5, raw, tgt)
+    z_prev, d_prev = raw["z"], out["fuel"]["dose"]
 
-    def z_warm(key, prob, default):
-        if plane_raw is None or key not in plane_raw:
-            return default
-        b = plane_raw[key]
-        return prob.pack(b["w"] + dw, b["dt"], b["lam_nodes"], b["eta_nodes"])
+    def attempt(i, a, eps, z0, maxiter=150):
+        p = replace(p5, dose_max=eps, name=f"{tag}_eps{i}t{a}_raw")
+        r = run(p, z0, maxiter=maxiter)
+        s = polish(p, r, tgt)
+        good = ok(s) and s["dose"] <= eps + 1.0
+        return r, s, good
 
-    raw["feas"] = s_feas
-    raw["fuel"] = run(p5, z_warm("fuel", p5, z_fuel))
-    polish(p5, raw["fuel"], tgt)
-
-    p_dose = replace(p5, objective="dose", name=f"{tag}_dose_raw")
-    raw["dose"] = run(p_dose, z_warm("dose", p_dose, raw["fuel"]["z"]))
-    polish(p_dose, raw["dose"], tgt)
-
-    d_lo, d_hi = raw["dose"]["dose"], raw["fuel"]["dose"]
-    if d_hi - d_lo > 0.5:
-        z = raw["dose"]["z"]
-        for i, frac in enumerate(np.linspace(0.0, 1.0, N_EPS + 2)[1:-1]):
-            key = f"eps{i}"
-            p_eps = replace(p5, dose_max=d_lo + frac * (d_hi - d_lo), name=f"{tag}_{key}_raw")
-            raw[key] = run(p_eps, z_warm(key, p_eps, z))
-            polish(p_eps, raw[key], tgt)
-            z = raw[key]["z"]
-    return raw
+    if plane_raw is None:
+        step = EPS_STEP * d_prev
+        i, a = 0, 0
+        while i < EPS_MAX_STEPS:
+            r, s, good = attempt(i, a, d_prev - step, z_prev)
+            if good:
+                out[f"eps{i}"] = promote(s, f"{tag}_eps{i}")
+                z_prev, d_prev = r["z"], s["dose"]
+                i, a = i + 1, 0
+            else:
+                a += 1
+                step *= 0.5
+                if a > 2:
+                    break
+    else:
+        for i in range(EPS_MAX_STEPS):
+            base = plane_raw.get(f"eps{i}")
+            if base is None:
+                break
+            r, s, good = attempt(i, 0, float(base["dose_max"]), shifted(p5, base))
+            if good:
+                out[f"eps{i}"] = promote(s, f"{tag}_eps{i}")
+    eps_keys = [key for key in out if key.startswith("eps")]
+    best = min((out[key] for key in eps_keys), key=lambda s: s["dose"], default=out["fuel"])
+    out["dose"] = promote(best, f"{tag}_dose")
+    log(f"{tag}: fuel {out['fuel']['fuel']:.1f} kg / {out['fuel']['dose']:.0f} rad -> "
+        f"min-dose {best['fuel']:.1f} kg / {best['dose']:.0f} rad ({len(eps_keys)} eps points)")
+    return out
 
 
 def solve_plane(args):
@@ -201,12 +242,12 @@ def solve_plane(args):
     sols = {}
     try:
         sols[0] = solve_slot(j, 0, ref, t_ops, ref_end)
-        # alternate branch: one extra full RAAN cycle of waiting, if it fits
-        if C.wait_guess(j, 1) + 1.05 * ref["dt"] < t_ops:
-            solve_slot(j, 0, ref, t_ops, ref_end, branch=1)
         if do_slots:
             for k in (1, 2, 3):
                 sols[k] = solve_slot(j, k, ref, t_ops, ref_end, plane_raw=sols[0])
+        # alternate branch: one extra full RAAN cycle of waiting, if it fits
+        if C.wait_guess(j, 1) + 1.05 * ref["dt"] < t_ops:
+            solve_slot(j, 0, ref, t_ops, ref_end, branch=1)
     except Exception as exc:                       # keep other planes running
         import traceback
         log(f"plane {j} FAILED: {exc!r}\n{traceback.format_exc()}")

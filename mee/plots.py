@@ -139,7 +139,12 @@ def pareto_points(R, j, k=0, branch=0):
         s = R.get(f"{tag}_{key}")
         if ok(s):
             pts.append((s["dose"], s["fuel"], key))
-    return pts
+    return sorted(pts)
+
+
+def full_thrust_point(R, j, k=0, branch=0):
+    s = R.get(f"p{j}k{k}" + (f"b{branch}" if branch else "") + "_feas")
+    return (s["dose"], s["fuel"]) if ok(s) else None
 
 
 def plot_pareto(R, out):
@@ -151,8 +156,12 @@ def plot_pareto(R, out):
                 d, f, _ = zip(*pts)
                 ax.plot(d, f, mk, color=PLANE_COLORS[j], ms=4,
                         label=f"P{j}" + (" (+1 RAAN cycle wait)" if b else ""))
+            ft = full_thrust_point(R, j, 0, b)
+            if ft:
+                ax.plot(*ft, "*", color=PLANE_COLORS[j], ms=11, mec="k", mew=0.5)
     ref = R.get("ref")
     ax.set_xlabel("dose to T_ops [rad(Si), 5 g/cm² Al]"); ax.set_ylabel("propellant [kg]")
+    ax.plot([], [], "*", color="gray", ms=11, mec="k", mew=0.5, label="full-thrust (no coasting)")
     ax.set_title("Fuel–radiation Pareto fronts, slot 0 of each plane"
                  + (f"\n(min-time reference: {ref['fuel']:.1f} kg)" if ref else ""))
     ax.grid(alpha=0.3); ax.legend(fontsize=8, ncol=2)
@@ -229,6 +238,45 @@ def plot_eci(R, res_dir, out):
     _save(fig, out, "eci_validation")
 
 
+def tables(R, out):
+    """Markdown tables of the key numbers -> <plots>/tables.md."""
+    L = []
+    ref = R.get("ref")
+    if ref:
+        L += [f"Reference (slot P0S0, min-time, no wait): {ref['dt']/DAY_TO_SEC:.2f} d, "
+              f"{ref['fuel']:.2f} kg, {ref['dose']:.1f} rad", ""]
+    L += ["| slot | case | wait [d] | arc [d] | arrive [d] | propellant [kg] | dose to T_ops [rad] | transfer dose [rad] | resid |",
+          "|---|---|---|---|---|---|---|---|---|"]
+    for j in range(C.P_PLANES):
+        for k in range(4):
+            for b in (0, 1):
+                for key in ("feas", "fuel", "dose"):
+                    nm = f"p{j}k{k}" + (f"b{b}" if b else "") + f"_{key}"
+                    s = R.get(nm)
+                    if s is None:
+                        continue
+                    L.append(f"| P{j}S{k}{' (+cycle)' if b else ''} | {key} | {s['w']/DAY_TO_SEC:.2f} | "
+                             f"{s['dt']/DAY_TO_SEC:.2f} | {(s['w']+s['dt'])/DAY_TO_SEC:.2f} | {s['fuel']:.2f} | "
+                             f"{s['dose']:.1f} | {s['dose_transfer']:.1f} | {s['resid_norm']:.1e} |")
+    L += ["", "Pareto points (slot 0 of each plane): dose [rad] / propellant [kg]", ""]
+    for j in range(C.P_PLANES):
+        for b in (0, 1):
+            pts = pareto_points(R, j, 0, b)
+            if pts:
+                L.append(f"- P{j}{' (+cycle)' if b else ''}: " +
+                         ", ".join(f"{k_}: {d:.0f}/{f:.1f}" for d, f, k_ in pts))
+    tot = {}
+    for key in ("fuel", "dose"):
+        vals = [R.get(f"p{j}k{k}_{key}") for j in range(C.P_PLANES) for k in range(4)]
+        good = [v for v in vals if ok(v)]
+        tot[key] = (len(good), sum(v["fuel"] for v in good), sum(v["dose"] for v in good))
+    L += ["", "| constellation total | sats converged | propellant [kg] | dose summed over sats [rad] |",
+          "|---|---|---|---|"]
+    for key, (n, f, d) in tot.items():
+        L.append(f"| all min-{key} | {n}/24 | {f:.1f} | {d:.0f} |")
+    (out / "tables.md").write_text("\n".join(L) + "\n")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="base")
@@ -247,6 +295,7 @@ def main():
     plot_constellation(R, out, "fuel")
     plot_constellation(R, out, "dose")
     plot_eci(R, res_dir, out)
+    tables(R, out)
     print(f"wrote plots to {out}")
 
 
