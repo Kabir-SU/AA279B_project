@@ -17,6 +17,13 @@ pip install -r requirements.txt
 From the repo root:
 
 ```bash
+# Enforced checks (fast).
+python -m pytest
+
+# Re-run every scenario and regenerate scenarios/plots/.
+# --fast skips anything over a minute; --only filters by name.
+python regenerate_plots.py
+
 # Verification suite: two-body closure, J2 nodal regression, drag decay,
 # Walker geometry, vectorization scaling.
 python -m example
@@ -48,8 +55,45 @@ summary(times, states, sats, name="my_run")
 ```
 
 ## Thrust commands
-Continuous throttle (optimizer can restruct like `[0, 0.25, 0.5, 0.75, 1]` when needed).
-Thrust is off unless a satellite has a `thrust_command` callback (piecewise basically).
+A satellite thrusts only when given a `thrust_command(t, state) -> (throttle, direction)`
+callback; throttle is continuous in [0, 1] and `Thruster.min_thrust` acts as a deadband
+below which it returns zero. Mass is depleted in the propagator and stops at `dry_mass`.
+
+## Impulsive deployment
+
+`maneuver.py` and `deployment.py` plan optimal impulsive deployment from a shared
+parking orbit into a Walker shell. `scenarios/gps_impulsive.py` runs it:
+
+```bash
+python -m scenarios.gps_impulsive --mode full --deadline 5      # 24 satellites
+python -m scenarios.gps_impulsive --transfer bielliptic --deadline 8
+python -m scenarios.gps_impulsive --wait-only                   # no phasing
+```
+
+Two facts drive the design. From an **equatorial** parking orbit a departure burn
+puts the line of nodes through the burn point, so RAAN costs no propellant and the
+wait for it never exceeds one parking revolution. The slot phase is not free the
+same way: an apsis-to-apsis transfer arrives a whole number of half revolutions
+after departure, so matching RAAN and slot phase at one epoch is two conditions on
+one unknown. They close only at a beat between the parking repeat (5407 s) and the
+slot period (43121 s), which takes months — longer than a 300 km parking orbit
+survives. A small phasing maneuver at the target removes the residual instead, and
+costs well under 1% of the transfer.
+
+Plans come from secular J2 geometry and are then calibrated against the propagator,
+because patched two-body geometry does not fly as planned:
+
+| Correction | Size | Error it removes if skipped |
+|---|---|---|
+| Apsis aim bias (J2 lowers the transfer apogee) | +86 km | 86 km in `a`, growing to 16° of phase over a 4.5 day drift |
+| Transfer node regression | +0.093° | 0.36° RAAN |
+| Argument-of-latitude advance | +0.026° | 0.2° phase |
+| Osculating minus mean semimajor axis | +1.67 km | 0.068°/day slot drift; phasing delivers 43% of its sizing |
+
+`Burn` accepts a callable so a burn can target the state it actually executes
+from (`target_apsis`, `target_axis`, `target_circular`) rather than apply a stale
+vector. With all of it in place the full 24-satellite deployment lands every
+satellite inside 0.07° RAAN and 0.19° phase in 4.97 days.
 
 ## Adding a scenario
 
@@ -89,18 +133,53 @@ Then: `python -m scenarios.my_scenario`.
 | `astro.py` | Classical ↔ Cartesian element conversions, Kepler solver, PQW rotations |
 | `dynamics.py` | Vectorized accelerations: central body + J2 + drag |
 | `sim.py` | `Satellite`, `walker()`, `Simulator.propagate()` |
+| `maneuver.py` | Impulsive burns, targeted burn commands, Hohmann/bielliptic plane-split transfers |
+| `deployment.py` | Walker slots, departure/phasing optimization, transfer calibration, slot assignment |
+| `planner.py` | Averaged low-thrust planning: Edelbaum powered arcs, Apa Algorithms 1-2, drift-orbit optimization |
+| `impulsive_planner.py` | Impulsive mirror of `planner.py`, same architecture with patched-conic arcs |
+| `control.py` | Thrust steering laws: the execution layer turning a plan into `(throttle, direction)` |
+| `phasing.py` | RAAN phasing by differential J2 drift: closed-form trapezoid in semimajor axis |
+| `phasing_ms.py` | Same, solved per satellite against the real sim; removes the closed form's bias |
+| `avg.py` | Orbital-averaged Gauss VOP (Kluever) with quasi-circular steering and eclipse gating |
+| `optimize.py` | SLSQP over costate nodes on top of `avg.py`; minimum-time or minimum-fuel transfers |
+| `sun.py` | Low-precision Sun ephemeris (Vallado 4e Alg. 29) and cylindrical Earth-shadow test |
 | `plots.py` | `plot_trajectories_3d`, `plot_elements`, `plot_altitude`, `plot_ground_tracks`, `summary()` |
-| `example.py` | Verification suite |
+| `example.py` | Printed verification demos (the enforced checks live in `tests/`) |
+| `regenerate_plots.py` | Re-runs every scenario to rebuild the figures under `scenarios/plots/` |
+| `tests/` | pytest suite: element conversions, propagator, transfers, phasing closure, steering, Sun/eclipse |
 | `scenarios/` | One script per scenario; outputs land in `scenarios/plots/` |
 
 ## Model notes
 
-- **Integrator**: `scipy.integrate.solve_ivp` with DOP853, `rtol=atol=1e-12`.
+- **Integrator**: `scipy.integrate.solve_ivp` with DOP853. `Simulator` defaults to
+  `rtol=atol=1e-12`; the scenarios override this to 1e-9/1e-11 or looser, since a
+  multi-day 24-satellite run at 1e-12 costs far more than its accuracy is worth.
 - **J2**: Vallado closed-form perturbing acceleration (Eq. 8-37).
 - **Atmosphere**: Vallado Table 8-4 piecewise exponential, 0-1000 km. Returns zero above.
 - **Drag**: `a = -½ρ(C_dA/m)|v_rel|v_rel` with `v_rel = v − ω_⊕ × r` (toggle via `earth_rotation=False`).
 - **Walker**: standard T/P/F — RAAN spacing 360°/P, in-plane spacing 360°/(T/P), inter-plane phase F·360°/T.
+- **Steering**: `control.ruggiero_feedback` closes on target `a`, `e`, `i` from the
+  Gauss equations (Ruggiero Tables 1 and 4). RAAN is deliberately not controlled —
+  it is cheaper as a separate drift maneuver (`phasing.py`).
+
+## Status
+
+| Workstream | State |
+|---|---|
+| Impulsive deployment | Working, propagator-validated on all six planes |
+| Impulsive deployment with noise | Not started |
+| Low-thrust orbit change | **a, e, i work**: `ruggiero` closes to 20198 km, e = 1e-4, i = 54.94 deg by day 60. Open-loop still ends at e = 0.15 |
+| Low-thrust RAAN | Separate maneuver (`phasing.py`), not the controller. Closed form 3.4 deg worst, `--ms` 0.12 deg |
+| Low-thrust slot phase | **Not controlled**: runs finish 162 deg out |
+| Averaged planning | `avg.py` reproduces Kluever Case A to 2.8% on time, 0.7% on mass ratio |
+| Low-thrust orbit change with noise | Not started |
+| Comparison | Unblocked for a, e, i; still needs slot phasing |
+
+Next steps are one line each in
+[docs/low_thrust_constellation_research.md § Next branch](docs/low_thrust_constellation_research.md#next-branch-work-items).
+Findings and provenance for the impulsive branch are in
+[docs/impulsive_deployment_findings.md](docs/impulsive_deployment_findings.md).
 
 ## Out of scope (deferred)
 
-SRP, third-body (Moon/Sun), tesseral harmonics beyond J2, NRLMSISE-00 atmosphere, low-thrust actuation, variational / sensitivity propagation.
+SRP, third-body (Moon/Sun), tesseral harmonics beyond J2, NRLMSISE-00 atmosphere, variational / sensitivity propagation.

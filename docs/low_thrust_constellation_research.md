@@ -12,13 +12,13 @@ The central research opportunity is **jointly controlling differential nodal dri
 
 | Paper | Useful contribution | Application here | Important limit |
 |---|---|---|---|
-| [Apa, Hudson, Romano (2026), drift orbit optimization](../papers/s40295-026-00580-4.pdf), §§3–5 | Thrust–drift–thrust strategy; optimize drift altitude and inclination; account for secular J2, drag, eclipse availability, and mass depletion; tabulate time- and mass-dependent transfer costs | Primary architecture for spreading satellites between orbital planes, and for inexpensive evaluation of deployment alternatives | Nearly circular orbits, e ≤ 0.05. Main optimization neglects phasing cost; §6.5.2 estimates its impact afterward. Multi-client servicing is sequential; independent satellite deployment requires a different assignment/scheduling problem. |
-| [Ruggiero et al. (2011), efficient orbital element correction](../papers/Ruggiero,%20Low%20Thrust%20Maneuvers%20for%20the%20Efficient%20Correction%20of%20Orbital%20Elements.pdf), §§II–III | Gauss-equation steering laws for individual and combined element changes; efficiency thresholds introduce coasts | First feedback baseline, checks on thrust direction, and transfer initial guesses | Two-body + thrust model. Explicitly omits true-anomaly targeting. Instantaneously optimal element correction does not establish a globally optimal coupled transfer. |
-| [Varga and Sánchez Pérez, equinoctial Q-law](../papers/Final_Paper_ICATT.pdf), §§2–4 | Nonsingular treatment near circular/equatorial orbits; feedback guidance with J2 and eclipse effects; NSGA-II tuning for time/propellant tradeoffs | General orbit-acquisition controller and source of initial trajectories | Q targets five orbit variables and leaves final anomaly free. A separate or extended phasing formulation is needed. The feedback result is a heuristic, not proof of global optimality. Standard prograde equinoctial elements still have a retrograde singularity. |
-| [Leomanni et al. (2021), direct approach](../papers/jsr21.pdf), §§II–V | Regularized ideal-element dynamics; Lyapunov initial guess; direct collocation with eclipse constraints and time/fuel tradeoff | Strong reference for refining deployment transfers with mass dynamics and explicit endpoint constraints | More implementation work than feedback guidance. Demonstrations use GPOPS-II. Equation (27) permits fixed terminal longitude and time, but constellation slots must be propagated to that time rather than treated as static targets. |
+| [Apa, Hudson, Romano (2026), drift orbit optimization](../papers/apa-drift-optimization.pdf), §§3–5 | Thrust–drift–thrust strategy; optimize drift altitude and inclination; account for secular J2, drag, eclipse availability, and mass depletion; tabulate time- and mass-dependent transfer costs | Primary architecture for spreading satellites between orbital planes, and for inexpensive evaluation of deployment alternatives | Nearly circular orbits, e ≤ 0.05. Main optimization neglects phasing cost; §6.5.2 estimates its impact afterward. Multi-client servicing is sequential; independent satellite deployment requires a different assignment/scheduling problem. |
+| [Ruggiero et al. (2011), efficient orbital element correction](../papers/pergola-correction.pdf), §§II–III | Gauss-equation steering laws for individual and combined element changes; efficiency thresholds introduce coasts | First feedback baseline, checks on thrust direction, and transfer initial guesses | Two-body + thrust model. Explicitly omits true-anomaly targeting. Instantaneously optimal element correction does not establish a globally optimal coupled transfer. |
+| [Varga and Sánchez Pérez, equinoctial Q-law](../papers/varga-many-rev-low-thrust.pdf), §§2–4 | Nonsingular treatment near circular/equatorial orbits; feedback guidance with J2 and eclipse effects; NSGA-II tuning for time/propellant tradeoffs | General orbit-acquisition controller and source of initial trajectories | Q targets five orbit variables and leaves final anomaly free. A separate or extended phasing formulation is needed. The feedback result is a heuristic, not proof of global optimality. Standard prograde equinoctial elements still have a retrograde singularity. |
+| [Leomanni et al. (2021), direct approach](../papers/leomanni-direct-approach.pdf), §§II–V | Regularized ideal-element dynamics; Lyapunov initial guess; direct collocation with eclipse constraints and time/fuel tradeoff | Strong reference for refining deployment transfers with mass dynamics and explicit endpoint constraints | More implementation work than feedback guidance. Demonstrations use GPOPS-II. Equation (27) permits fixed terminal longitude and time, but constellation slots must be propagated to that time rather than treated as static targets. |
 | [Tracy and Manchester (2021), KS transformation](../papers/ks_low_thrust.pdf), trajectory optimization and numerical experiments | Regularized dynamics with favorable linearization; ALTRO optimization; demonstrated GTO–GEO convergence from zero-thrust initial controls | Alternative state representation to benchmark if long, eccentric transfers make refinement expensive | Demonstrations use a quadratic control/orbit-error objective, not the full deployment fuel objective. Add mass, physical-time endpoint constraints, slot targeting, and mission constraints. Reported convergence is scenario-specific. |
-| [Kim (2005), dissertation](../papers/MischaKim.pdf), abstract and symmetry/homotopy development | Cascaded global/local solution strategy, continuation, and symmetry reuse across related optimal-control problems | Reuse solved transfers across nearby slots, inclinations, epochs, thrust levels, and deployment deadlines | Earth J2 preserves axial rotational symmetry, but Sun-dependent eclipse conditions break arbitrary RAAN reuse at a fixed epoch. Reused solutions need validation and often refinement. |
-| [Morante et al. (2021), survey](../papers/aerospace-08-00088-v3.pdf), §§2–7, 9 | Framework covering continuous/discrete decisions, direct/indirect methods, feedback, averaging, and hybrid optimal control | Justify separating constellation architecture from continuous trajectory optimization; guide later method comparisons | Background and taxonomy, not a ready deployment algorithm. |
+| [Kim (2005), dissertation](../papers/kim-low-thrust-optimization.pdf), abstract and symmetry/homotopy development | Cascaded global/local solution strategy, continuation, and symmetry reuse across related optimal-control problems | Reuse solved transfers across nearby slots, inclinations, epochs, thrust levels, and deployment deadlines | Earth J2 preserves axial rotational symmetry, but Sun-dependent eclipse conditions break arbitrary RAAN reuse at a fixed epoch. Reused solutions need validation and often refinement. |
+| [Morante et al. (2021), survey](../papers/morante-survew-on-low-thrust.pdf), §§2–7, 9 | Framework covering continuous/discrete decisions, direct/indirect methods, feedback, averaging, and hybrid optimal control | Justify separating constellation architecture from continuous trajectory optimization; guide later method comparisons | Background and taxonomy, not a ready deployment algorithm. |
 
 ## Why drift orbits connect these papers
 
@@ -85,12 +85,12 @@ Report fuel per satellite and total fuel, last arrival time, final plane and pha
 
 ## Findings in the current repository
 
-- `sim.py` and `dynamics.py` already support finite thrust, mass depletion, dry-mass cutoff, J2, and drag. README's deferred low-thrust statement is outdated.
-- `planner.py:12` uses `OMEGA_EARTH` in the secular J2 coefficient. Replace that factor with orbital mean motion `sqrt(MU_EARTH/a**3)` before using its predictions. Earth's spin belongs in atmosphere-relative velocity, not this precession coefficient. The returned `d_M0` is a secular correction; propagation of mean anomaly also needs the Keplerian `n` term.
+- `sim.py` and `dynamics.py` already support finite thrust, mass depletion, dry-mass cutoff, J2, and drag. ~~README's deferred low-thrust statement is outdated.~~ **Resolved:** the README now lists both planners and no longer defers low-thrust actuation.
+- ~~`planner.py:12` uses `OMEGA_EARTH` in the secular J2 coefficient.~~ **Resolved:** `planner.algorithm_1` step 21 uses `np.sqrt(mu / a[j] ** 3)`. Earth's spin now appears only in the atmosphere-relative velocity, as it should. The argument-of-latitude rate used for slot targeting carries the Keplerian `n` term via `astro.latitude_rate`.
 - `plan.md` describes selecting element offsets to obtain desired relative rates. This is a useful reduced planning problem, but finite burn durations, mass depletion, coupled RAAN/phase evolution, and moving terminal slots must be included before it represents low-thrust deployment.
-- The inspected model has no Sun/eclipse availability calculation. `Thruster.min_thrust` is stored but `force()` currently scales continuously from zero to maximum; discrete throttle or minimum-on-thrust constraints would need explicit implementation if required by the hardware.
+- ~~The inspected model has no Sun/eclipse availability calculation.~~ **Resolved:** `sun.py` carries a Vallado Alg. 29 ephemeris and a cylindrical shadow test, used by the controller, both planners and the eclipse-gated averaged model. ~~`Thruster.min_thrust` is stored but `force()` currently scales continuously from zero to maximum.~~ **Resolved:** `Thruster.force()` now applies `min_thrust` as a deadband. Discrete throttle levels would still need explicit implementation.
 
-No existing implementation files were changed for this assessment.
+This section was an assessment only; the items marked **Resolved** were fixed in the later audit pass.
 
 ## Focused research question
 
@@ -101,3 +101,77 @@ Compare sequential acquisition/phasing, a coupled drift plan, and a collocation-
 Reading priority: Apa for architecture and assumptions; Ruggiero for the first controller; Varga for nonsingular feedback; Leomanni for refinement; Kim for solution reuse; KS as a representation benchmark; the survey throughout for context.
 
 Source scope: the seven supplied PDFs were reviewed through extracted text, with emphasis on formulations and assumptions. One page of the Apa PDF did not extract; its principal assumptions, formulation, and conclusions were readable. Selected primary online copies were also checked: [Apa publisher version](https://link.springer.com/article/10.1007/s40295-026-00580-4), [Leomanni author copy](https://www.giannibi.net/research/papers/jsr21.pdf), [KS author copy](https://rexlab.ri.cmu.edu/papers/ks_low_thrust.pdf), and [KS accompanying implementation](https://github.com/RoboticExplorationLab/KSLowThrust).
+
+---
+
+## Next branch: work items
+
+Written 2026-12-01, at the close of the `const-deployment` audit, for whoever
+opens the low-thrust branch. One line each, ordered by what blocks what.
+Evidence for every claim is cited inline; nothing here is speculative.
+
+### 1. Low-thrust steering — the blocker
+
+1. ~~Replace the open-loop beta interpolation with Gauss-variational feedback.~~ **Done.** `control.ruggiero_feedback`, selected by `gps_deployment --control {open-loop,ruggiero}`. Converges a, e and i by day 60 (20198 km, e = 1e-4, i = 54.94 deg) for 134 kg against the open-loop law's 124 kg over 48.7 days.
+2. ~~Bring eccentricity into the controlled set: runs end at e = 0.12-0.15 against Apa's Assumption 1 of e <= 0.05.~~ **Done** by item 1: `ruggiero_feedback` reaches e = 1e-4. Open-loop still ends at e = 0.15, and `cape_canaveral_sso` still decays at the 120 km guard for exactly that reason — the controller is not yet wired into the SSO scenarios.
+3. Handle eclipse inside the controller rather than by zeroing throttle (Kluever). `ruggiero_feedback` still zeroes throttle in shadow; it recovers because it redirects afterwards, not because the blackout is modelled.
+4. ~~Benchmark Varga's equinoctial Q-law against Ruggiero.~~ **Tried and removed.** It closed the node well (0.06 deg against Ruggiero's ~44) but its weights did not transfer between target planes, and the node is cheaper to buy with launch timing than with thrust. Kept out of the tree rather than carried unused; see git history if it is wanted back.
+5. ~~Retire `control.circularization_weight`.~~ **Removed.** It was a throttle weight, never a steering change, so it could only subtract: measured on satellite 4 it bought 10% in e and cost 32 deg of inclination, 2700 km of altitude, and 48 kg of unburnt propellant, having zeroed the throttle for the final 13 days. The eccentricity-barrier idea survives as `ruggiero_feedback`'s `eccentricity_gain`, which redirects thrust instead of withholding it.
+6. Keep `planner.algorithm_1` as the plan generator: it hits its own endpoints to 5e-11 km and 3e-14 deg over eight raise/lower cases, so the failure is execution, not the averaged arc.
+
+### 2. Low-thrust phasing — a second, independent failure
+
+7. Add a slot-targeting layer; the planner states it does not target final phase. Open-loop finishes 141 deg out, `ruggiero` 162 deg — closing a, e and i does not help the phase, and costs some of it.
+8. ~~Decide whether phase is closed inside the controller or by a terminal drift, the low-thrust counterpart of `deployment.plan_phasing`.~~ **Decided for RAAN, open for slot phase.** `phasing.py` buys RAAN by a terminal differential-J2 drift, sequentially rather than inside the controller. The same trapezoid should give slot phase through the mean-motion term, which is not implemented.
+9. Note that fixing eccentricity will not move the phase error: they are separate defects bundled in one output line.
+
+### 2b. RAAN phasing — mostly solved, one cheap fix left
+
+Merged from the `kabir` branch: `phasing.py` buys RAAN by a differential-J2
+trapezoid in semimajor axis, `phasing_ms.py` solves the same per satellite
+against the real sim (`raan_phasing --ms`).
+
+| ΔΩ | closed form | `--ms` |
+|---|---|---|
+| 60° | 0.386° | 0.060° |
+| 180° | 1.619° | 0.015° |
+| 300° | **3.444°** | **0.119°** |
+
+7b. **Make `plan_trapezoid` mass-aware — the cheap two-thirds.** Run with
+   `--constant-accel`, which reproduces the originating branch's massless
+   propagator, the worst-case error is 1.264°; with real mass depletion it
+   is 3.444°. So of that error **1.264° is Jensen's inequality on the convex
+   Ω̇(a) and 2.18° is a planner/propagator inconsistency this repo
+   introduced** by depleting mass while `plan_trapezoid` still assumes a
+   constant `a_T`. Jensen needs the real sim (`phasing_ms`, ~40 min);
+   the mass term does not — integrating `m(t) = m_0 − ṁt` through the
+   existing closed form removes the larger share in seconds, and would let
+   the default scenario record good numbers.
+7c. Extend the same trapezoid to slot phase through its mean-motion term;
+   that is item 7's missing layer, and the mechanism is already written.
+
+### 3. Apa validation — after the steering works
+
+10. Re-read Apa §4 and §6.1 to find why the paper's per-leg times sit below the 150 d cap while `algorithm_2` pins to it (findings §7.5). Independent corroboration now exists from a different direction: `avg.py` + `optimize.py` (Kluever averaged VOP + SLSQP over costates, merged from `kabir`) reproduce Kluever Case A at **204.6 d / m_f/m_0 0.8335** against the paper's **199.0 d / 0.8392** — 2.8% and 0.7%. That is a second averaged model hitting a *published* case, which `planner.py` still has not done.
+10b. Carry eccentricity through the ECI validation. Case A's averaged plan ends at e = 0.0001 but the propagated trajectory reaches **e = 0.0561**: quasi-circular steering does not control `e`, and bang-bang thrust with eclipse drives it up — the same mechanism that defeats `cape_canaveral_sso`. This is the concrete case for pairing `optimize.py` as planner with `ruggiero_feedback` as executor.
+10c. Fold `_lowthrust_plots._plot_eci_elements` and `_plot_trajectory_3d` into `plots.plot_elements` / `plot_trajectories_3d`; they duplicate panels this repo already has. Its other four panels (averaged elements, costates, averaged-vs-ECI overlay, illuminated fraction) have no equivalent and are why the module was kept.
+11. Resolve the Apa Eq. (15) phasing factor of 2 against Edelbaum (1961), which the repo currently takes un-doubled.
+12. Treat this as blocking only the thrust-drift-thrust outer loop (`low_thrust_drift.py`), not `gps_deployment.py`, which uses `algorithm_1` alone.
+
+### 4. The comparison — the deliverable
+
+13. Lay the impulsive payload-versus-deadline front (findings §6.6) over the low-thrust branch once it reaches its target orbit.
+14. Give the low-thrust side an inert-mass model too: `Isp` = 3000 s does not mean free payload, because the power system and PPU are heavy.
+15. Hold delivered payload fixed between the branches, not wet mass, or the comparison repeats the error findings §3 just corrected.
+
+### 5. Noise — not started
+
+16. Add injection dispersion and burn execution error; neither exists anywhere in the repo.
+17. Re-run slot assignment under dispersion: `linear_sum_assignment` is currently untested because even parking spacing makes every pair cost the same.
+
+### 6. Carried over from the impulsive branch
+
+18. Cite or measure `maneuver.INERT_FRACTION = 0.12`; every payload number in findings §3 and §6.6 scales directly with it.
+19. Replace the empirical `axis_offset` with a Brouwer mean-element transform, or define constellation targets in osculating elements at a stated argument of latitude.
+20. Widen the `a_D` search below 300 km altitude or state that the parking altitude is the binding constraint, since the optimum now sits on that bound.
+21. Reconcile Apa's analytic drift drag compensation with the 2.6x larger flown station-keeping, which is the term that should have produced an interior `a_D`.

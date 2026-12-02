@@ -20,6 +20,7 @@ OMEGA_EARTH = 7.2921159e-5  # rad/s (sidereal rotation rate)
 
 # Time conversions
 DAY_TO_SEC = 86400.0
+JD_J2000 = 2451545.0  # Julian Date of J2000.0 (2000-01-01 12:00 TT)
 MIN_TO_SEC = 60.0
 
 # Piecewise-exponential atmosphere (Vallado 4e, Table 8-4; 0-1000 km).
@@ -129,3 +130,16 @@ ATMOSPHERE_H0 = _H0
 ATMOSPHERE_RHO0 = _RHO0
 ATMOSPHERE_H_SCALE = _H_SCALE
 ATMOSPHERE_MAX_ALT = 1000.0  # km; density is zero above this
+
+# Single-exponential fit the averaged planners want, in their km-based units:
+# rho(alt) = LEO_RHO_0 * exp(-alt / LEO_SCALE_HEIGHT), with rho in kg/km^3.
+# Derived from the 300 km bin of the table above rather than restated, so a
+# correction to the table propagates instead of leaving five scenarios
+# carrying a stale literal. planner.algorithm_1 documents the unit
+# convention; passing SI here understates drag by 10^9.
+LEO_REFERENCE_ALT = 300.0  # km
+_LEO_BIN = int(np.searchsorted(_H0, LEO_REFERENCE_ALT, side="right") - 1)
+LEO_SCALE_HEIGHT = float(_H_SCALE[_LEO_BIN])
+LEO_RHO_0 = float(
+    _RHO0[_LEO_BIN] * 1e9 * np.exp(LEO_REFERENCE_ALT / LEO_SCALE_HEIGHT)
+)

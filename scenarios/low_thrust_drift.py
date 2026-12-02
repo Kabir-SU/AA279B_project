@@ -7,10 +7,12 @@ Also propagates the planned thrust schedule with J2, drag, and eclipses.
 import numpy as np
 from astro import cart_to_coe, j2_reference
 from constants import DAY_TO_SEC, G0, J2, MU_EARTH, OMEGA_EARTH, R_EARTH
+from control import FIXED_SUN, rtn_frame
 from dynamics import density
 from planner import algorithm_1, algorithm_2, make_w_ecl
 from plots import finish_plots, plot_planner_comparison, summary
 from sim import Satellite, Simulator, Thruster
+from sun import in_earth_shadow
 
 
 def run(show=True):
@@ -34,8 +36,8 @@ def run(show=True):
         "rho_0": rho_0,
         "H_0": scale_height,
         "C_D": 2.2,
-        "S": 5e-6,
-        "N": 200,  # area [km^2]
+        "S": 5e-6,  # area [km^2]
+        "N": 200,  # discretization points
     }
 
     # Fixed Sun direction is an illustrative geometry, not a solar ephemeris.
@@ -86,12 +88,9 @@ def propagate_plan(common, plan, planned_dv, duration, show):
 
     def command(t, state):
         r, v, _mass = state[:3], state[3:6], state[6]
-        radial = r / np.linalg.norm(r)
-        normal = np.cross(r, v)
-        normal /= np.linalg.norm(normal)
-        tangent = np.cross(normal, radial)
+        radial, tangent, normal = rtn_frame(r, v)
         # Same fixed Sun (+x) and cylindrical shadow as the averaged planner.
-        shadow = r[0] < 0 and np.linalg.norm(r[1:]) < R_EARTH
+        shadow = in_earth_shadow(r, FIXED_SUN)
         if shadow or t >= boundaries[-1]:
             return 0.0, tangent
         if t1 <= t < t1 + t2:

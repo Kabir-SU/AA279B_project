@@ -16,6 +16,78 @@ def wrap_to_pi(angle):
     return (angle + np.pi) % (2.0 * np.pi) - np.pi
 
 
+def orbit_normal(inc, raan):
+    """Unit angular-momentum direction of the orbit plane (inc, raan)."""
+    return np.array(
+        [np.sin(inc) * np.sin(raan), -np.sin(inc) * np.cos(raan), np.cos(inc)]
+    )
+
+
+def node_vector(raan):
+    """Unit vector toward the ascending node of a plane with this RAAN."""
+    return np.array([np.cos(raan), np.sin(raan), 0.0])
+
+
+def plane_angle(inc_a, inc_b, delta_raan):
+    """Dihedral angle between two orbit planes, from the spherical law of cosines.
+
+    This is the inclination change a single burn must supply to move between
+    them. It collapses to inc_b when inc_a is zero: an equatorial orbit has no
+    line of nodes, so every target plane is the same angle away and the RAAN
+    difference costs nothing. For any other parking inclination the angle runs
+    from |inc_b - inc_a| at delta_raan = 0 to inc_a + inc_b at delta_raan = pi,
+    which is what makes RAAN expensive off the equator.
+    """
+    return np.arccos(
+        np.clip(
+            np.cos(inc_a) * np.cos(inc_b)
+            + np.sin(inc_a) * np.sin(inc_b) * np.cos(delta_raan),
+            -1.0,
+            1.0,
+        )
+    )
+
+
+def relative_node(inc_a, raan_a, inc_b, raan_b):
+    """Unit vector along the intersection of two orbit planes.
+
+    A burn here, and only here, can rotate one plane into the other, because
+    the position lies in both. The antipode -1 times this vector is the second
+    crossing. Returns a zero vector for coplanar orbits, where the
+    intersection is undefined.
+    """
+    line = np.cross(orbit_normal(inc_a, raan_a), orbit_normal(inc_b, raan_b))
+    norm = np.linalg.norm(line)
+    return line if norm < 1e-12 else line / norm
+
+
+def secular_rates(a, e, inc):
+    """First-order secular J2 rates (dRAAN/dt, d(arg peri)/dt, dM/dt) in rad/s.
+
+    The mean-anomaly rate includes the Keplerian mean motion. For a circular
+    orbit the argument of periapsis is undefined and only the sum of the last
+    two rates is meaningful, as the argument-of-latitude rate.
+    """
+    n = np.sqrt(MU_EARTH / a**3)
+    k = 0.75 * J2 * n * (R_EARTH / (a * (1 - e * e))) ** 2
+    cos_i = np.cos(inc)
+    return (
+        -2 * k * cos_i,
+        k * (5 * cos_i**2 - 1),
+        n + k * np.sqrt(1 - e * e) * (3 * cos_i**2 - 1),
+    )
+
+
+def latitude_rate(a, inc):
+    """Secular rate of the argument of latitude for a circular orbit [rad/s].
+
+    This is the along-track rate a slot in a circular constellation moves at,
+    measured from its own ascending node.
+    """
+    _, omega_rate, mean_rate = secular_rates(a, 0.0, inc)
+    return omega_rate + mean_rate
+
+
 def j2_reference(elements, times, epoch=0.0):
     """Sample a target orbit using first-order secular J2 rates: shape (6, M).
 
@@ -26,11 +98,7 @@ def j2_reference(elements, times, epoch=0.0):
     """
 
     a, e, inc, node, omega, mean = elements
-    n = np.sqrt(MU_EARTH / a**3)
-    k = 0.75 * J2 * n * (R_EARTH / (a * (1 - e * e))) ** 2
-    node_rate = -2 * k * np.cos(inc)
-    omega_rate = k * (5 * np.cos(inc) ** 2 - 1)
-    mean_rate = n + k * np.sqrt(1 - e * e) * (3 * np.cos(inc) ** 2 - 1)
+    node_rate, omega_rate, mean_rate = secular_rates(a, e, inc)
     if e < 1e-10:
         mean += omega
         omega = 0.0
@@ -48,7 +116,15 @@ def j2_reference(elements, times, epoch=0.0):
 
 
 def solve_kepler(M, e, eps=1e-12, max_iter=50):
-    """Newton-Raphson solve of Kepler's equation E - e sin E = M."""
+    """Newton-Raphson solve of Kepler's equation E - e sin E = M.
+
+    Scalar only, and elliptic only: the convergence test is `abs(dE) < eps`,
+    which an array makes ambiguous, and the equation itself assumes e < 1.
+    """
+    if np.ndim(M) or np.ndim(e):
+        raise TypeError("solve_kepler is scalar only; loop or vectorize outside.")
+    if not 0.0 <= e < 1.0:
+        raise ValueError(f"Kepler's equation needs 0 <= e < 1; got e={e}.")
     M = wrap_to_2pi(M)
     E = M if e < 0.8 else np.pi
     for _ in range(max_iter):
@@ -105,6 +181,10 @@ def cart_to_coe(r_vec, v_vec, mu, tol=1e-10):
       - circular (e < tol): M becomes the argument of latitude
       - equatorial (|n_vec| < tol): raan is set to 0, arg_peri becomes longitude of periapsis
       - circular + equatorial: M becomes the true longitude
+
+    Elliptic only. The mean anomaly comes from E - e sin E, which is not the
+    parabolic or hyperbolic relation, so e >= 1 raises rather than returning a
+    number that looks like an element set.
     """
     r = np.linalg.norm(r_vec)
     v = np.linalg.norm(v_vec)
@@ -116,6 +196,11 @@ def cart_to_coe(r_vec, v_vec, mu, tol=1e-10):
 
     e_vec = np.cross(v_vec, h_vec) / mu - r_vec / r
     e = np.linalg.norm(e_vec)
+    if e >= 1.0:
+        raise ValueError(
+            f"cart_to_coe is elliptic only; this state has e = {e:.6f}. "
+            "Check for a burn that over-shot or an unstable integration."
+        )
 
     xi = 0.5 * v**2 - mu / r
     a = -mu / (2.0 * xi)

@@ -2,8 +2,6 @@
 
 Run: python -m scenarios.gps_deployment --mode one   # or third / full
 The planner targets orbit elements; final slot phasing is only an initial guess.
-Weighting example: --mode one --satellite 4 --circularize --impulse-limited
-Satellite 0 has target eclipses and intentionally fails the circularization gate.
 Impulse-limited runs use fuel progress for steering and stop at the planner's
 fuel budget, with a maximum-time cap (default 3x planned duration).
 GPS orbit reference: https://www.gps.gov/space-segment
@@ -13,9 +11,25 @@ import argparse
 from pathlib import Path
 
 import numpy as np
-from astro import cart_to_coe, coe_to_cart, j2_reference, wrap_to_pi
-from constants import DAY_TO_SEC, G0, J2, MU_EARTH, R_EARTH
-from planner import algorithm_1, circularization_weight, make_w_ecl
+from astro import (
+    cart_to_coe,
+    coe_to_cart,
+    j2_reference,
+    latitude_rate,
+    secular_rates,
+    wrap_to_pi,
+)
+from constants import (
+    DAY_TO_SEC,
+    G0,
+    J2,
+    LEO_RHO_0,
+    LEO_SCALE_HEIGHT,
+    MU_EARTH,
+    R_EARTH,
+)
+from control import edelbaum_open_loop, ruggiero_feedback
+from planner import algorithm_1, make_w_ecl
 from plots import finish_plots, plot_target_constellation, summary
 from scipy.integrate import trapezoid
 from sim import Satellite, Simulator, Thruster, walker
@@ -26,74 +40,50 @@ NSTEPS = 10000
 
 
 def target_rates():
-    n = np.sqrt(MU_EARTH / GPS_A**3)
-    k = 0.75 * J2 * n * (R_EARTH / GPS_A) ** 2
-    return -2 * k * np.cos(GPS_I), n + k * (8 * np.cos(GPS_I) ** 2 - 2)
+    """Secular J2 node and argument-of-latitude rates of the target shell."""
+    return secular_rates(GPS_A, 0.0, GPS_I)[0], latitude_rate(GPS_A, GPS_I)
 
 
-def make_command(profile, eclipses=True, circularize=False, impulse_limited=False):
-    """Execute Algorithm 1 steering, optionally weighting throttle by eccentricity.
+CONTROLLERS = ("open-loop", "ruggiero")
 
-    With impulse_limited=True, progress follows consumed propellant and the
-    command ends at the profile's final mass rather than its nominal end time.
+
+def make_command(profile, target, eclipses=True, impulse_limited=False,
+                 control="open-loop"):
+    """Steering for this scenario; see `control` for the laws themselves.
+
+    "open-loop" replays the Algorithm 1 beta profile and is the baseline.
+    "ruggiero" closes on `target`, a tuple (a, inclination), and so responds
+    to the eccentricity that eclipse-interrupted thrust builds up, which the
+    open-loop law cannot by construction. It does not target RAAN: the node
+    is bought with launch timing instead, by iterating the injection
+    longitude, which costs no propellant.
     """
-
-    def command(t, state):
-        r, v = state[:3], state[3:6]
-        radial = r / np.linalg.norm(r)
-        normal = np.cross(r, v)
-        normal /= np.linalg.norm(normal)
-        tangent = np.cross(normal, radial)
-        finished = (
-            state[6] <= profile["m"][-1] if impulse_limited else t >= profile["t"][-1]
+    if control == "open-loop":
+        return edelbaum_open_loop(
+            profile, eclipses=eclipses, impulse_limited=impulse_limited
         )
-        if finished or (eclipses and r[0] < 0 and np.linalg.norm(r[1:]) < R_EARTH):
-            return 0.0, tangent
-        # Fuel progress keeps coast/low-throttle periods from skipping steering.
-        progress_time = (
-            np.interp(state[6], profile["m"][::-1], profile["t"][::-1])
-            if impulse_limited
-            else t
+    a_target, inc_target = target
+    if control == "ruggiero":
+        # Time-to-go blend of Ruggiero's per-element directions, with the
+        # eccentricity barrier that time-to-go alone cannot supply. The
+        # barrier carries the whole eccentricity weighting: a constant
+        # multiplier on top of it never relaxes, so late in the transfer a
+        # physically irrelevant e ~ 1e-4 still produces a weight that
+        # cancels a real 90 km altitude error, the blend collapses, and the
+        # throttle taper reads that as "arrived" 65 km short.
+        return ruggiero_feedback(
+            a_target, inc_target, eclipses=eclipses,
+            eccentricity_gain=2000.0, switch_softness=0.05,
         )
-        beta = np.interp(progress_time, profile["t"], profile["beta"])
-        # Use the planned plane's node, including at zero inclination where
-        # the instantaneous ascending node is undefined.
-        node = np.interp(progress_time, profile["t"], profile["Omega"])
-        node_axis = np.array([np.cos(node), np.sin(node), 0.0])
-        direction = (
-            np.cos(beta) * tangent + np.sin(beta) * np.sign(radial @ node_axis) * normal
-        )
-        weight = (
-            circularization_weight(state, direction, [1, 0, 0]) if circularize else 1.0
-        )
-        return weight, direction
-
-    return command
-
-
-def check_sunlit_targets(targets, end):
-    """Require full target-orbit illumination over [0, end], including RAAN drift.
-
-    Exact for this scenario's circular targets, fixed Sun along +x, and
-    constant secular node rate: |sin(beta_sun)|=|sin(i)*sin(RAAN)|.
-    Checking the full horizon also covers any remaining interval after activation.
-    """
-    rate, _ = target_rates()
-    for target in targets:
-        node = cart_to_coe(target.r, target.v, MU_EARTH)[3]
-        low, high = sorted((node, node + rate * end))
-        min_sine = min(abs(np.sin(low)), abs(np.sin(high)))
-        if np.ceil(low / np.pi) <= np.floor(high / np.pi):
-            min_sine = 0.0
-        if abs(np.sin(GPS_I)) * min_sine < R_EARTH / GPS_A:
-            raise NotImplementedError(
-                'A "bielliptic" transfer-esque method has not been implemented. '
-                f"{target.name} has target-orbit eclipses during the transfer horizon."
-            )
+    raise ValueError(f"control must be one of {CONTROLLERS}; got {control!r}")
 
 
 def build(
-    mode="one", eclipses=True, circularize=False, satellite=0, impulse_limited=False
+    mode="one",
+    eclipses=True,
+    satellite=0,
+    impulse_limited=False,
+    control="open-loop",
 ):
     count = {"one": 1, "third": 8, "full": 24}[mode]
     indices = [satellite] if count == 1 else np.arange(0, 24, 24 // count)
@@ -119,8 +109,8 @@ def build(
                 500,
                 3000,
                 1.0,
-                2.418e-11 * 1e9 * np.exp(300 / 53.628),
-                53.628,
+                LEO_RHO_0,
+                LEO_SCALE_HEIGHT,
                 2.2,
                 5e-6,
                 500,
@@ -148,7 +138,11 @@ def build(
                 thruster=Thruster(1.0, 3000),
                 dry_mass=250,
                 thrust_command=make_command(
-                    profile, eclipses, circularize, impulse_limited
+                    profile,
+                    (GPS_A, GPS_I),
+                    eclipses,
+                    impulse_limited,
+                    control,
                 ),
             )
         )
@@ -160,8 +154,6 @@ def build(
             f"{dv * 1000:.1f} m/s, planned fuel {fuel:.2f} kg",
             flush=True,
         )
-    if circularize:
-        check_sunlit_targets(selected, max(p["t"][-1] for p in profiles))
     return satellites, profiles, selected
 
 
@@ -171,23 +163,26 @@ def run(
     plan_only=False,
     days=None,
     eclipses=True,
-    circularize=False,
     satellite=0,
     impulse_limited=False,
     max_days=None,
+    control="open-loop",
 ):
     sats, profiles, targets = build(
-        mode, eclipses, circularize, satellite, impulse_limited
+        mode, eclipses, satellite, impulse_limited, control
     )
     end = max(p["t"][-1] for p in profiles)
     if plan_only:
         return sats, profiles, targets
     if days is not None:
-        end = max(end, days * DAY_TO_SEC)
-    if impulse_limited:
-        end = max_days * DAY_TO_SEC if max_days is not None else 3 * end
-    if circularize:
-        check_sunlit_targets(targets, end)
+        end = min(end, days * DAY_TO_SEC)
+    if max_days is not None:
+        # Sets the horizon outright, unlike --days which only truncates. A
+        # feedback law that spends thrust holding eccentricity climbs more
+        # slowly than the Edelbaum plan assumes, so it needs room to finish.
+        end = max_days * DAY_TO_SEC
+    elif impulse_limited:
+        end = 3 * end
     print(
         f"Propagating {len(sats)} satellites for {end / DAY_TO_SEC:.2f} days...",
         flush=True,
@@ -207,10 +202,10 @@ def run(
             f"Impulse budget {'met' if spent else 'not met before time cap'} at {end / DAY_TO_SEC:.2f} days."
         )
     name = f"gps_deployment_{mode}" + ("" if eclipses else "_no_eclipse")
+    if control != "open-loop":
+        name += f"_{control}"
     if satellite and mode == "one":
         name += f"_sat{satellite}"
-    if circularize:
-        name += "_circularized"
     if impulse_limited:
         name += "_impulse"
     references = np.array(
@@ -249,10 +244,6 @@ def run(
             f"phase error={np.rad2deg(phase_error):.2f} deg, "
             f"fuel={500 - states[j, 6, -1]:.2f} kg"
         )
-        if circularize:
-            print(
-                f"  Perigee/apogee altitude: {a * (1 - e) - R_EARTH:.1f} / {a * (1 + e) - R_EARTH:.1f} km"
-            )
     plot_target_constellation(
         states[:, :3, -1],
         expected,
@@ -284,11 +275,6 @@ def main(default_eclipses=True):
         help="Walker satellite index for --mode one (4 selects plane 1, slot 0).",
     )
     parser.add_argument(
-        "--circularize",
-        action="store_true",
-        help="Weight perigee-raising thrust once the orbit is fully illuminated.",
-    )
-    parser.add_argument(
         "--impulse-limited",
         action="store_true",
         help="Run until the planner's propellant/impulse budget is spent.",
@@ -296,7 +282,14 @@ def main(default_eclipses=True):
     parser.add_argument(
         "--max-days",
         type=float,
-        help="Time cap for impulse-limited runs; default 3x planned duration.",
+        help="Propagate this many days, overriding the plan's nominal "
+             "duration. Use it to give a feedback controller room to "
+             "converge; --days only truncates.",
+    )
+    parser.add_argument(
+        "--control", choices=CONTROLLERS, default="open-loop",
+        help="Steering law. open-loop replays the plan; the others close on "
+             "the target elements.",
     )
     parser.add_argument(
         "--days", type=float, help="Truncate propagation for a quick check."
@@ -311,10 +304,10 @@ def main(default_eclipses=True):
         plan_only=args.plan_only,
         days=args.days,
         eclipses=args.eclipses,
-        circularize=args.circularize,
         satellite=args.satellite,
         impulse_limited=args.impulse_limited,
         max_days=args.max_days,
+        control=args.control,
     )
 
 

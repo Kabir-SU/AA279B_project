@@ -8,42 +8,7 @@ textbook functions or part of the planner's optimality assumptions.
 
 import numpy as np
 from constants import G0, J2, MU_EARTH, R_EARTH
-
-
-def circularization_weight(state, direction, sun_direction):
-    """Throttle weight for eccentricity-reducing, perigee-raising thrust.
-
-    This is a heuristic execution refinement, not part of Apa's algorithms.
-    It preserves steering and never increases thrust above the nominal value.
-    Activation uses the sufficient condition rp*|sin(beta_sun)| >= R_E:
-    even the periapsis-radius circle in the current plane clears the shadow.
-    This guarantees illumination of the osculating ellipse, conservatively.
-    Rates below are the thrust contributions from Gauss/eccentricity-vector
-    dynamics for unit acceleration; gravity and drag are not differentiated.
-    """
-    r, v = state[:3], state[3:6]
-    radius = np.linalg.norm(r)
-    h = np.cross(r, v)
-    eccentricity_vector = ((v @ v - MU_EARTH / radius) * r - (r @ v) * v) / MU_EARTH
-    e = np.linalg.norm(eccentricity_vector)
-    a = 1 / (2 / radius - v @ v / MU_EARTH)
-    sun = np.asarray(sun_direction) / np.linalg.norm(sun_direction)
-    clearance = a * (1 - e) * abs(h @ sun) / np.linalg.norm(h) - R_EARTH
-    if a <= 0 or e >= 1 or clearance < 0:
-        return 1.0  # Keep the original planner command until fully illuminated.
-    if e < 1e-4:
-        return 1.0
-    direction = np.asarray(direction) / np.linalg.norm(direction)
-    e_vector_rate = (
-        2 * (v @ direction) * r - (r @ direction) * v - (r @ v) * direction
-    ) / MU_EARTH
-    e_rate = eccentricity_vector @ e_vector_rate / e
-    a_rate = 2 * a * a / MU_EARTH * (v @ direction)
-    perigee_rate = (1 - e) * a_rate - a * e_rate
-    weight = np.clip(-e_rate * np.linalg.norm(v) / 2, 0, 1) if perigee_rate > 0 else 0.0
-    # Fade out near circularity instead of switching abruptly at the tolerance.
-    strength = np.clip((e - 1e-4) / 1e-3, 0, 1) * np.clip(clearance / 100.0, 0, 1)
-    return float(1 - strength + strength * weight)
+from scipy.optimize import minimize
 
 
 def make_w_ecl(sun_vector_eci, R_e=R_EARTH):
@@ -271,6 +236,19 @@ def algorithm_1(
             (beta[j] + beta[j + 1]) / 2
         )
 
+        # Drag can exceed what the thruster delivers along track, and eclipse
+        # can leave no sunlit arc at all. Either way the next step's duration
+        # is not merely large, it is negative or infinite, and the transfer
+        # does not exist. Returning that silently puts a nonsense duration
+        # into a cost array that nothing downstream re-checks.
+        if not f_t_j > 0 or not w > 0:
+            raise ValueError(
+                f"No net along-track acceleration at step {j}: thrust "
+                f"{T_max / m_bar / 1000.0:.3e} km/s^2 against drag "
+                f"{f_d:.3e} km/s^2 with sunlit fraction {w:.3f}. The transfer "
+                "is infeasible at this altitude, thrust and duty cycle."
+            )
+
         t[j + 1] = t[j] + (  # 20
             (Delta_V[j + 1] - Delta_V[j]) / (f_t_j * w)
         )
@@ -443,6 +421,10 @@ def algorithm_2(
     # 4: Select the RAAN wrap in the direction of relative precession.
     rate = Omega_dot_D - Omega_dot_c
     gap = Delta_Omega_c - Delta_Omega_S
+    if rate == 0.0:
+        # The drift orbit precesses exactly with the target, so it can never
+        # close the RAAN gap. Matches impulsive_planner.algorithm_2.
+        return (np.inf, np.inf, {}) if return_details else (np.inf, np.inf)
     Delta_t_2 = (
         (gap % (2 * np.pi)) / rate if rate > 0 else -((-gap) % (2 * np.pi)) / rate
     )
@@ -466,3 +448,114 @@ def algorithm_2(
             },
         )
     return Delta_V, ToF
+
+
+def optimize_drift_orbit(
+    t_i,
+    a_i,
+    a_f,
+    i_i,
+    i_f,
+    Omega_i,
+    m_i,
+    I_sp,
+    T_max,
+    rho_0,
+    H_0,
+    C_D,
+    S,
+    N,
+    Omega_c_i,
+    w_ecl,
+    tof_max,
+    a_D_bounds,
+    i_D_bounds,
+    mu=MU_EARTH,
+    R_e=R_EARTH,
+    samples=(25, 15),
+    polish=True,
+):
+    """Apa et al.'s Problem 2 for the low-thrust case: the drift orbit choice.
+
+        min_{a_D, i_D} Delta_V   s.t.  a_D,min <= a_D <= a_D,max
+                                       i_D,min <= i_D <= i_D,max
+                                       ToF <= ToF_max
+
+    Apa solves this with fmincon's interior-point method; a grid scan is used
+    here because the drift time carries a modulo in the RAAN gap, so the cost
+    surface is discontinuous wherever the required wait rolls over a full
+    revolution of relative precession, and a local method started on the wrong
+    side of that cliff converges to the wrong branch.
+
+    The grid is followed by a Nelder-Mead polish, because grid resolution alone
+    is not enough here: the feasible region is extremely narrow. For a typical
+    leg the time of flight runs from 70 to 40,000 days across 1.4 degrees of
+    i_D, so a scan at 22.5 degrees finds nothing feasible at all and one at 1
+    degree still leaves about 10% of the delta-v on the table.
+
+    Set polish=False for the grid-only result. The polish changes the answer
+    qualitatively, not just numerically -- it drives each leg onto the ToF cap
+    (see docs/impulsive_deployment_findings.md section 7.4) -- so the
+    unpolished result has to stay reachable for that comparison to be
+    reproducible.
+
+    Returns (a_D, i_D, Delta_V, ToF), with Delta_V infinite when no drift orbit
+    inside the bounds meets the time cap.
+    """
+
+    def evaluate(a_D, i_D):
+        if not (a_D_bounds[0] <= a_D <= a_D_bounds[1]):
+            return np.inf, np.inf
+        if not (i_D_bounds[0] <= i_D <= i_D_bounds[1]):
+            return np.inf, np.inf
+        try:
+            delta_v, tof = algorithm_2(
+                t_i, a_i, a_f, i_i, i_f, Omega_i, m_i, I_sp, T_max,
+                rho_0, H_0, C_D, S, N, Omega_c_i, a_D, i_D, w_ecl, mu, R_e,
+            )
+        except ValueError:
+            # Drag beats thrust, or no sunlit arc, at this drift orbit.
+            return np.inf, np.inf
+        if not np.isfinite(delta_v) or tof <= 0 or tof > tof_max:
+            return np.inf, np.inf
+        return delta_v, tof
+
+    best = (np.nan, np.nan, np.inf, np.inf)
+    for a_D in np.linspace(a_D_bounds[0], a_D_bounds[1], samples[0]):
+        for i_D in np.linspace(i_D_bounds[0], i_D_bounds[1], samples[1]):
+            delta_v, tof = evaluate(a_D, i_D)
+            if delta_v < best[2]:
+                best = (float(a_D), float(i_D), float(delta_v), float(tof))
+    if not np.isfinite(best[2]) or not polish:
+        return best
+
+    # Polish the grid winner. The simplex is seeded at a fraction of the grid
+    # spacing so it stays inside the feasible pocket the scan located.
+    scale = np.array(
+        [
+            (a_D_bounds[1] - a_D_bounds[0]) / max(samples[0] - 1, 1),
+            (i_D_bounds[1] - i_D_bounds[0]) / max(samples[1] - 1, 1),
+        ]
+    )
+    result = minimize(
+        lambda x: evaluate(x[0], x[1])[0],
+        np.array([best[0], best[1]]),
+        method="Nelder-Mead",
+        options={
+            "initial_simplex": np.array(
+                [
+                    [best[0], best[1]],
+                    [best[0] + 0.5 * scale[0], best[1]],
+                    [best[0], best[1] + 0.5 * scale[1]],
+                ]
+            ),
+            "xatol": 1e-4,
+            "fatol": 1e-10,
+            "maxiter": 400,
+        },
+    )
+    if np.isfinite(result.fun) and result.fun < best[2]:
+        delta_v, tof = evaluate(result.x[0], result.x[1])
+        if np.isfinite(delta_v):
+            return (float(result.x[0]), float(result.x[1]), float(delta_v), float(tof))
+    return best

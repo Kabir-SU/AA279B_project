@@ -1,14 +1,16 @@
 """Bunch of sats in one orbit"""
 
+from pathlib import Path
+
 import numpy as np
 from constants import MIN_TO_SEC
-from plots import summary
+from plots import finish_plots, summary
 from sim import Satellite, Simulator
 
-NAME = __file__.split("/")[-1].split(".")[0]
+NAME = Path(__file__).stem
 
 
-def run():
+def run(show=True):
     phases = [0, 60, 120, 180, 240, 300]
     sats = [
         Satellite.from_elements(
@@ -27,7 +29,9 @@ def run():
         (0.0, t_span),
         t_eval=np.linspace(0.0, t_span, 1000),
     )
-    summary(times, states, sats, name=NAME, plot_endpoints=True)
+    summary(times, states, sats, name=NAME, show=False, plot_endpoints=True)
+    finish_plots(show)
+    return times, states
 
 
 if __name__ == "__main__":
