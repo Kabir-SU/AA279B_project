@@ -121,6 +121,15 @@ def build():
     case = d["case"]
     worst = max(runs, key=lambda r: abs(r["error_deg"]))
     biggest = max(runs, key=lambda r: r["delta_a_km"])
+
+    # Propulsion, derived from the scenario's own (power, eta, Isp) rather
+    # than quoted, so the page states the thrust level it actually flew.
+    power, isp, mass_0 = case["power_kw"], case["isp"], case["mass_0"]
+    thrust_n = case["a_T"] * 1e3 * mass_0          # a_T is km/s^2
+    accel_mm = case["a_T"] * 1e6
+    tw = case["a_T"] * 1e3 / 9.80665
+    longest = biggest["t_burn_up_d"]
+    longest_dn = biggest["t_burn_dn_d"]
     total_prop = sum(r["prop_kg"] for r in runs)
     a_drift = [abs(r["a_f_km"] - case["a_park"]) for r in runs]
 
@@ -142,6 +151,17 @@ not, because here the thrust direction is never in question: it is
 <strong>along-track, forwards or backwards, nothing else</strong>. There is no
 pitch angle, no yaw angle, no blend, no optimizer. The control is
 <em>when</em>.</p>
+<div class="key"><strong>"Bang-bang" means the throttle, not the burn.</strong>
+This is low-thrust electric propulsion, like every other page here &mdash; a
+{power:.0f}&nbsp;kW Hall thruster at I<sub>sp</sub>&nbsp;=&nbsp;{isp:,.0f}&nbsp;s,
+giving <strong>{thrust_n:.2f}&nbsp;N</strong> on a
+{mass_0:,.0f}&nbsp;kg spacecraft, an acceleration of
+{accel_mm:.2f}&nbsp;mm/s&sup2; or about
+{tw * 1e5:.0f}&times;10<sup>&minus;5</sup>&nbsp;<em>g</em>. Nothing here is impulsive. The thruster is simply
+either fully on or fully off, and when it is on it stays on for a long time:
+the largest manoeuvre below burns for <strong>{longest:.1f}&nbsp;days</strong>
+continuously on the way up and {longest_dn:.1f} on the way back down. It is
+the highest-powered case in the study &mdash; Case A runs 10&nbsp;kW.</div>
 <p>The problem is spreading a constellation out in right ascension of the
 ascending node. Six satellites launch into one plane and need to end up in
 six planes 60&deg; apart. Rotating an orbit plane directly is the single most
