@@ -17,8 +17,14 @@ the Aziz logistic of Shannon Eq. 25 is not sampled directly.
 J2 enters via closed-form secular rates (Vallado 9-41) mapped to MEE; this
 matches quadrature-averaging J2 through the Gauss matrix (verify.py G2).
 
+Drag (Spacecraft.cd_area > 0): the piecewise-exponential atmosphere of
+dynamics.density, co-rotating with the Earth, averaged through the Gauss
+matrix over the full orbit (drag does not care about eclipse). Rows with
+perigee above 1000 km (zero density) skip it.
+
 A mission for one satellite is three phases:
-    wait at the parking orbit [0, w]            (closed-form J2 coast)
+    wait at the parking orbit [0, w]            (RK4, J2 + drag, n_wait steps;
+                                                 closed-form J2 coast if no drag)
     thrust arc [w, w + dt]                      (fixed-step RK4, n_steps)
     final coast [w + dt, t_end]                 (closed-form J2 coast)
 """
@@ -26,7 +32,8 @@ A mission for one satellite is three phases:
 from dataclasses import dataclass
 import numpy as np
 
-from constants import MU_EARTH, R_EARTH, J2, G0, DAY_TO_SEC
+from constants import MU_EARTH, R_EARTH, J2, G0, DAY_TO_SEC, OMEGA_EARTH, ATMOSPHERE_MAX_ALT
+from dynamics import density
 from mee import mee
 from mee import environment as env
 
@@ -35,10 +42,11 @@ from mee import environment as env
 class Spacecraft:
     thrust_N: float
     isp_s: float
+    cd_area: float = 0.0                  # Cd * A [m^2]; 0 -> no drag
 
     @classmethod
-    def from_power(cls, power_W, eta, isp_s):
-        return cls(2.0 * eta * power_W / (G0 * isp_s), isp_s)
+    def from_power(cls, power_W, eta, isp_s, cd_area=0.0):
+        return cls(2.0 * eta * power_W / (G0 * isp_s), isp_s, cd_area)
 
     @property
     def mdot(self):                       # kg/s at full throttle
@@ -50,6 +58,7 @@ class Config:
     jd0: float                            # Julian date at t = 0
     n_L: int = 120                        # quadrature points in true longitude
     n_steps: int = 200                    # RK4 steps on the thrust arc
+    n_wait: int = 40                      # RK4 steps on the LEO wait (drag only)
     eclipse: bool = True
     use_eta: bool = False                 # effectivity coasting on/off
     k_eff: float = 100.0
@@ -112,12 +121,44 @@ def _gauss_legendre(n):
     return _GL[n]
 
 
-def rhs(t, y, lam, eta_cut, sc, cfg, diag=False):
-    """Averaged rates (B, 8). t (B,) seconds since t=0, lam (B, 5), eta_cut (B,)."""
+def drag_rates(p, f, g, h, k, m, sc, cfg):
+    """Orbit-averaged drag rates (B, 7) in the gve row layout. Inputs (B, 1)."""
+    B = p.shape[0]
+    out = np.zeros((B, 7))
+    e = np.sqrt(f * f + g * g)
+    rows = np.nonzero(p[:, 0] / (1.0 + e[:, 0]) < R_EARTH + ATMOSPHERE_MAX_ALT)[0]
+    if sc.cd_area <= 0.0 or rows.size == 0:
+        return out
+    p, f, g, h, k, m = (x[rows] for x in (p, f, g, h, k, m))
+    L, cL, sL = _grid(cfg.n_L)
+    q = 1.0 + f * cL + g * sL
+    r = p / q
+    vs = np.sqrt(MU_EARTH / p)
+    t2 = h * h + k * k
+    cos_i, sin_i = (1.0 - t2) / (1.0 + t2), 2.0 * np.sqrt(t2) / (1.0 + t2)
+    u = L - np.arctan2(k, h)                                  # argument of latitude
+    # v - omega x r in RTN (omega = OMEGA_EARTH z_hat, z_hat = (s_i s_u, s_i c_u, c_i))
+    v_rel = np.stack([vs * (f * sL - g * cL),
+                      vs * q - OMEGA_EARTH * r * cos_i,
+                      OMEGA_EARTH * r * sin_i * np.cos(u)], axis=-1)   # km/s, (b, n, 3)
+    rho = density(r - R_EARTH)                                # kg/m^3
+    # a[km/s^2] = -0.5 rho Cd A / m |v| v  with v in km/s -> factor 1e3 (dynamics.py)
+    a_d = (-500.0 * rho * sc.cd_area / m * np.linalg.norm(v_rel, axis=-1))[..., None] * v_rel
+    G = mee.gve(p, f, g, h, k, np.broadcast_to(L, q.shape))  # (b, n, 7, 3)
+    rates = np.einsum("bnij,bnj->bni", G, a_d)
+    out[rows] = np.einsum("bn,bni->bi", _weights(p, f, g, cL, sL), rates)
+    return out
+
+
+def rhs(t, y, lam, eta_cut, sc, cfg, diag=False, thrust=True):
+    """Averaged rates (B, 8). t (B,) seconds since t=0, lam (B, 5), eta_cut (B,).
+    thrust=False gives the coasting rates (J2 + drag + dose) and ignores lam/eta."""
     L, cL, sL = _grid(cfg.n_L)
     p, f, g, h, k = _guard(y)
     m = y[:, 6:7]
     B = y.shape[0]
+    if not thrust:
+        return _coast_rates(p, f, g, h, k, m, sc, cfg, cL, sL)
 
     # Thrust quadrature: Gauss-Legendre over the sunlit arc when eclipsing,
     # periodic trapezoid over the full orbit otherwise. wq sums to the
@@ -163,18 +204,63 @@ def rhs(t, y, lam, eta_cut, sc, cfg, diag=False):
     r = p / (1.0 + f * cL + g * sL)
     dose = np.sum(wd * env.dose_rate(r - R_EARTH, cfg.shield), axis=1)
 
-    out = np.empty_like(y)
+    out = _assemble(avg + drag_rates(p, f, g, h, k, m, sc, cfg), p, f, g, h, k,
+                    raan_dot, lp_dot, ell_dot, dose)
+    out[:, 6] = -sc.mdot * duty
+    if diag:
+        return out, {"duty": duty, "illum": np.sum(w, axis=1), "Lq": Lq, "uhat": uhat}
+    return out
+
+
+def _assemble(avg, p, f, g, h, k, raan_dot, lp_dot, ell_dot, dose):
+    out = np.zeros((p.shape[0], 8))
     out[:, 0] = avg[:, 0]
     out[:, 1] = avg[:, 1] - g[:, 0] * lp_dot
     out[:, 2] = avg[:, 2] + f[:, 0] * lp_dot
     out[:, 3] = avg[:, 3] - k[:, 0] * raan_dot
     out[:, 4] = avg[:, 4] + h[:, 0] * raan_dot
     out[:, 5] = ell_dot + avg[:, 6]
-    out[:, 6] = -sc.mdot * duty
     out[:, 7] = dose
-    if diag:
-        return out, {"duty": duty, "illum": np.sum(w, axis=1), "Lq": Lq, "uhat": uhat}
     return out
+
+
+def _coast_rates(p, f, g, h, k, m, sc, cfg, cL, sL):
+    raan_dot, lp_dot, ell_dot = j2_rates(p[:, 0], f[:, 0], g[:, 0], h[:, 0], k[:, 0])
+    r = p / (1.0 + f * cL + g * sL)
+    dose = np.sum(_weights(p, f, g, cL, sL) * env.dose_rate(r - R_EARTH, cfg.shield), axis=1)
+    return _assemble(drag_rates(p, f, g, h, k, m, sc, cfg), p, f, g, h, k,
+                     raan_dot, lp_dot, ell_dot, dose)
+
+
+def wait(y, w, sc, cfg, history=False):
+    """LEO wait of duration w (B,) [s]: closed-form J2 coast without drag, else
+    fixed-step RK4 in normalized time (smooth in w for finite differences)."""
+    if sc.cd_area <= 0.0:
+        y1 = coast(y, w, cfg)
+        if history:
+            return y1, np.stack([np.zeros_like(w), w], 1), np.stack([y, y1], 1)
+        return y1
+    N = cfg.n_wait
+    hc = (w / N)[:, None]
+    z = np.zeros(1)
+
+    def f(y_):
+        return rhs(None, y_, z, z, sc, cfg, thrust=False)
+
+    if history:
+        ts, ys = [np.zeros_like(w)], [y]
+    for s in range(N):
+        k1 = f(y)
+        k2 = f(y + 0.5 * hc * k1)
+        k3 = f(y + 0.5 * hc * k2)
+        k4 = f(y + hc * k3)
+        y = y + (hc / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+        if history:
+            ts.append(w * (s + 1) / N)
+            ys.append(y)
+    if history:
+        return y, np.stack(ts, 1), np.stack(ys, 1)
+    return y
 
 
 def coast(y, dt, cfg):
@@ -209,7 +295,10 @@ def propagate(y0, w, dt, lam_nodes, eta_nodes, t_end, sc, cfg, history=False, r_
     """
     B = w.shape[0]
     y = np.broadcast_to(np.asarray(y0, dtype=float), (B, 8)).copy()
-    y = coast(y, w, cfg)
+    if history:
+        y, t_wait, y_wait = wait(y, w, sc, cfg, history=True)
+    else:
+        y = wait(y, w, sc, cfg)
     N = cfg.n_steps
     h = dt / N
     hc = h[:, None]
@@ -253,5 +342,6 @@ def propagate(y0, w, dt, lam_nodes, eta_nodes, t_end, sc, cfg, history=False, r_
     if r_floor is not None:
         y = np.column_stack([y, viol])
     if history:
-        return y, {"t_arc": ts, "y_arc": ys, "duty": duty, "y_arrive": y_arc}
+        return y, {"t_arc": ts, "y_arc": ys, "duty": duty, "y_arrive": y_arc,
+                   "t_wait": t_wait, "y_wait": y_wait}
     return y

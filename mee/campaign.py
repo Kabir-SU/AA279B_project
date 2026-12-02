@@ -28,6 +28,7 @@ ROOT = Path(__file__).parent / "results"
 N_EPS = 6
 OUT = ROOT / "base"
 SHIELD = "5gcm2"
+SC = C.SC
 
 
 def log(msg):
@@ -65,7 +66,7 @@ def reference():
     s = load("ref")
     if s is not None:
         return s
-    prob = nlp.Problem(y0=C.y_parking(), sc=C.SC, cfg=cfg(),
+    prob = nlp.Problem(y0=C.y_parking(), sc=SC, cfg=cfg(),
                        targets={"p": C.A_GPS, "f": 0.0, "g": 0.0, "inc": C.INC},
                        objective="time", w_fixed=0.0, name="ref")
     lam = np.zeros((6, 5)); lam[:, 0] = 1.0
@@ -87,7 +88,7 @@ def ref_state_at(ref, t_ops):
 
 
 def problem(targets, t_ops, name, objective="fuel", use_eta=False, dose_max=None, meta=None):
-    return nlp.Problem(y0=C.y_parking(), sc=C.SC, cfg=cfg(use_eta), targets=targets,
+    return nlp.Problem(y0=C.y_parking(), sc=SC, cfg=cfg(use_eta), targets=targets,
                        objective=objective, t_end=t_ops, dose_max=dose_max, name=name,
                        meta=meta or {})
 
@@ -278,6 +279,7 @@ def main():
     ap.add_argument("--no-slots", action="store_true", help="skip k=1..3")
     ap.add_argument("--tops-extra", type=float, default=0.0, help="extra days on T_ops")
     ap.add_argument("--shield", default="5gcm2")
+    ap.add_argument("--cd-area", type=float, default=C.CD * C.AREA, help="Cd*A [m^2]; 0 = no drag")
     ap.add_argument("--tag", default="base")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--fix-feas", action="store_true", help="only re-solve unconverged feas")
@@ -285,27 +287,28 @@ def main():
     OUT = ROOT / a.tag
     SHIELD = a.shield
     OUT.mkdir(parents=True, exist_ok=True)
-    _init(a.tag, a.shield)
+    _init(a.tag, a.shield, a.cd_area)
 
     ref = reference()
     t_ops = t_ops_of(ref, a.tops_extra)
     ref_end = ref_state_at(ref, t_ops)
     log(f"reference: dt={ref['dt']/DAY_TO_SEC:.2f} d fuel={ref['fuel']:.2f} kg "
-        f"dose={ref['dose']:.1f} rad; T_ops={t_ops/DAY_TO_SEC:.0f} d; shield={SHIELD}")
+        f"dose={ref['dose']:.1f} rad; T_ops={t_ops/DAY_TO_SEC:.0f} d; shield={SHIELD}; CdA={SC.cd_area:.1f} m^2")
     if a.fix_feas:
         fix_feas(ref, t_ops, ref_end)
         return
     jobs = [(j, ref, t_ops, ref_end, not a.no_slots) for j in a.planes]
-    with Pool(min(a.workers, len(jobs)), initializer=_init, initargs=(a.tag, a.shield)) as pool:
+    with Pool(min(a.workers, len(jobs)), initializer=_init, initargs=(a.tag, a.shield, a.cd_area)) as pool:
         for j in pool.imap_unordered(solve_plane, jobs):
             log(f"plane {j} done")
     log("campaign finished")
 
 
-def _init(tag, shield):
-    global OUT, SHIELD
+def _init(tag, shield, cd_area):
+    global OUT, SHIELD, SC
     OUT = ROOT / tag
     SHIELD = shield
+    SC = replace(C.SC, cd_area=cd_area)
 
 
 if __name__ == "__main__":

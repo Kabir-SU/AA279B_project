@@ -158,11 +158,14 @@ def _validate_one(args):
     t_av, idx = np.unique(t_av, return_index=True)
     Y = Y[idx]
     r, v = osculating_start(s["y0"], s["jd0"])
-    sat = Satellite(r=r, v=v, mass=float(s["y0"][6]), area=1.0, name=s["name"])
-    sc = av.Spacecraft(s["thrust_N"], s["isp_s"])
+    cd_area = float(s.get("cd_area", 0.0))
+    sat = Satellite(r=r, v=v, mass=float(s["y0"][6]), area=max(cd_area, 1e-9) / 2.2, cd=2.2,
+                    name=s["name"])
+    sc = av.Spacecraft(s["thrust_N"], s["isp_s"], cd_area)
     lam, m, eta, win = solution_callables(s)
     tf = steering_thrust_fn(lam, m, sc, True, s["jd0"], eta_of_t=eta, t_window=win)
-    sim = Simulator([sat], perturbations=("J2",), earth_rotation=False, rtol=rtol, atol=rtol,
+    pert = ("J2", "drag") if cd_area > 0.0 else ("J2",)
+    sim = Simulator([sat], perturbations=pert, earth_rotation=True, rtol=rtol, atol=rtol,
                     thrust_fn=tf)
     t, st = sim.propagate((0.0, t_av[-1]), t_eval=t_av)
     E = eci_mean_elements(t, st)[0]

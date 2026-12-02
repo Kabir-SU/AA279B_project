@@ -20,11 +20,11 @@ from mee import averaged as av
 
 FD_STEP = {"w": 1e-5, "dt": 1e-5, "lam": 1e-6, "eta": 1e-5}
 OBJ_SCALE = {"time": 100.0, "fuel": 100.0, "dose": 100.0}   # days, kg, rad
-# Perigee floor on the thrust arc. Drag is not modelled and the dose table is
-# clamped below 200 km, so without it min-dose solutions dive under the
-# parking orbit (some below the surface). Allowed violation measure, see
-# averaged.propagate: 1e-3 ~ 3 km under the floor for one day.
-RP_FLOOR_ALT = 450.0
+# Perigee floor on the thrust arc: the Badavi dose table stops at 200 km.
+# (Without drag and without a floor, min-dose solutions dove below the
+# surface.) Allowed violation measure, see averaged.propagate: 1e-3 ~ 3 km
+# under the floor for one day.
+RP_FLOOR_ALT = 200.0
 RP_VIOL_MAX = 1e-3
 
 
@@ -223,7 +223,7 @@ def summarize(prob, z, **info):
     Y, hist = prob.propagate(z[None, :], history=True)
     w, dt, lam, eta = prob.unpack(z[None, :])
     res = prob.residuals(Y)[0]
-    y_dep = av.coast(np.asarray(prob.y0, float)[None, :], w, prob.cfg)[0]
+    y_dep = hist["y_wait"][0, -1]
     y_arr = hist["y_arrive"][0]
     y_arc = hist["y_arc"][0]
     rp_min = np.min(y_arc[:, 0] / (1.0 + np.hypot(y_arc[:, 1], y_arc[:, 2])))
@@ -233,6 +233,7 @@ def summarize(prob, z, **info):
         t_end=prob.t_end if prob.t_end is not None else float(w[0] + dt[0]),
         y0=np.asarray(prob.y0, float), y_dep=y_dep, y_arr=y_arr, y_end=Y[0, :8],
         t_arc=hist["t_arc"][0], y_arc=hist["y_arc"][0], duty=hist["duty"][0],
+        t_wait=hist["t_wait"][0], y_wait=hist["y_wait"][0], cd_area=prob.sc.cd_area,
         fuel=float(prob.y0[6] - Y[0, 6]), dose=float(Y[0, 7]),
         dose_transfer=float(y_arr[7] - y_dep[7]),
         resid=res, resid_norm=float(np.linalg.norm(res)),

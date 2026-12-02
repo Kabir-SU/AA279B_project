@@ -33,8 +33,11 @@ def ok(s):
 def timeline(s, n_coast=150):
     """Full 0..T_ops averaged history (t [s], Y (M, 8))."""
     cfg = av.Config(jd0=C.JD0)
-    tw = np.linspace(0.0, s["w"], n_coast)
-    Yw = av.coast(np.repeat(s["y0"][None], n_coast, 0), tw, cfg)
+    if "y_wait" in s:                                  # drag-aware wait history
+        tw, Yw = s["t_wait"], s["y_wait"]
+    else:
+        tw = np.linspace(0.0, s["w"], n_coast)
+        Yw = av.coast(np.repeat(s["y0"][None], n_coast, 0), tw, cfg)
     tc = np.linspace(0.0, s["t_end"] - s["w"] - s["dt"], n_coast)
     Yc = av.coast(np.repeat(s["y_arr"][None], n_coast, 0), tc, cfg)
     t = np.concatenate([tw, s["t_arc"], s["w"] + s["dt"] + tc])

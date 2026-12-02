@@ -24,7 +24,9 @@ INC = np.deg2rad(55.0)
 A_GPS = 26560.0
 T_SATS, P_PLANES, F_PHASE = 24, 6, 1
 M0 = 1200.0
-SC = av.Spacecraft.from_power(20e3, 0.65, 3300.0)
+CD = 2.2
+AREA = 30.0                     # m^2 mean projected area (20 kW sun-tracking arrays)
+SC = av.Spacecraft.from_power(20e3, 0.65, 3300.0, cd_area=CD * AREA)
 JD0 = 2461406.5                                   # 2027-01-01 00:00 UTC
 RAAN0 = 0.0
 

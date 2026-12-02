@@ -1,4 +1,4 @@
-"""Verification gates G1-G5 for the MEE averaged model.
+"""Verification gates G1-G6 for the MEE averaged model.
 
     python -m mee.verify
 """
@@ -174,10 +174,47 @@ def g5_ell_accuracy():
            f"ell err {ell_err:+.3f} deg, p err {p_err:+.3f} km, h err {h_err:+.2e}")
 
 
+def g6_drag():
+    """Averaged drag (co-rotating exponential atmosphere) vs the ECI propagator,
+    J2 off in both so only drag acts: decay of p and drift of ell, i."""
+    sc = av.Spacecraft(SC.thrust_N, SC.isp_s, cd_area=2.2 * 30.0)
+    cfg = av.Config(jd0=JD0)
+    msgs, good = [], True
+    for alt_p, e, days in ((400.0, 0.0, 4.0), (250.0, 0.0, 0.5), (300.0, 0.03, 2.0)):
+        a = (R_EARTH + alt_p) / (1.0 - e)
+        y0 = np.array([a * (1 - e * e), e, 0.0, np.tan(np.deg2rad(27.5)), 0.0, 0.0, M0, 0.0])
+        T = days * DAY_TO_SEC
+        P = 2 * np.pi * np.sqrt(a ** 3 / MU_EARTH)
+        J2_save = av.J2
+        av.J2 = 0.0
+        ya, ym = av.wait(np.repeat(y0[None, :], 2, 0), np.array([T, T - 0.5 * P]), sc, cfg)
+        av.J2 = J2_save
+        r0, v0 = mee.mee_to_rv(*y0[:5], 0.0)
+        sat = Satellite(r=r0, v=v0, mass=M0, area=30.0, cd=2.2, name="g6")
+        sim = Simulator([sat], perturbations=("drag",), earth_rotation=True, rtol=1e-11, atol=1e-11)
+        tt = np.linspace(T - P, T, 300)
+        _, st = sim.propagate((0.0, T), t_eval=tt)
+        els = np.array([_mee_ell(st[0, :3, j], st[0, 3:, j]) for j in range(tt.size)])
+        n_last = np.sqrt(MU_EARTH * (1 - els[:, 1]**2 - els[:, 2]**2) ** 3 / els[:, 0] ** 3)
+        ell_T = np.mean(np.unwrap(els[:, 6]) - n_last * (tt - T))
+        dp_eci = np.mean(els[:, 0]) - y0[0]          # last-rev mean ~ value at T - P/2
+        dp_av = ym[0] - y0[0]
+        inc = lambda x: 2 * np.arctan(np.hypot(x[3], x[4]))
+        di_eci = np.rad2deg(np.mean(2 * np.arctan(np.hypot(els[:, 3], els[:, 4]))) - inc(y0))
+        di_av = np.rad2deg(inc(ym) - inc(y0))
+        rel = abs(dp_av - dp_eci) / abs(dp_eci)
+        dl = np.rad2deg(wrap_to_pi(ell_T - ya[5]))
+        good &= rel < 0.05 and abs(dl) < 2.0
+        msgs.append(f"hp={alt_p:.0f} e={e} {days}d: dp {dp_av:+.2f} vs {dp_eci:+.2f} km ({100*rel:.1f}%), "
+                    f"di {di_av:+.4f} vs {di_eci:+.4f} deg, ell err {dl:+.2f} deg")
+    report("G6 averaged drag vs ECI (J2 off, CdA = 66 m^2)", good, " | ".join(msgs))
+
+
 if __name__ == "__main__":
     g1_gauss_matrix()
     g2_averaged_j2()
     g3_cross_check()
     g4_eclipse()
     g5_ell_accuracy()
+    g6_drag()
     print("\nALL PASS" if all(ok for _, ok, _ in RESULTS) else "\nSOME GATES FAILED")
