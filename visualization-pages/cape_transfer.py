@@ -28,7 +28,7 @@ def build():
         rows = run["rows"]
         t = [r[col["t_d"]] for r in rows]
         name = run["control"] + (" (decayed)" if run["decayed"] else "")
-        style = dict(color=COLOURS[run["control"]], width=2.6)
+        style = {"color": COLOURS[run["control"]], "width": 2.6}
         for r_i, key in ((1, "perigee_km"), (2, "e"), (3, "alt_km")):
             fig.add_trace(go.Scatter(
                 x=t, y=[r[col[key]] for r in rows], name=name, mode="lines",
@@ -39,15 +39,15 @@ def build():
         if run["decayed"]:
             fig.add_trace(go.Scatter(
                 x=[t[-1]], y=[rows[-1][col["perigee_km"]]], mode="markers",
-                marker=dict(color=FAIL, size=11, symbol="x"),
+                marker={"color": FAIL, "size": 11, "symbol": "x"},
                 name="guard reached", legendgroup=run["control"], showlegend=False,
                 hovertemplate=f"stopped at {run['t_end']} d<extra></extra>",
             ), row=1, col=1)
 
-    fig.add_hline(y=d["target"]["guard"], line=dict(color=FAIL, dash="dash"),
+    fig.add_hline(y=d["target"]["guard"], line={"color": FAIL, "dash": "dash"},
                   annotation_text=f"{d['target']['guard']:.0f} km guard",
                   annotation_position="bottom right", row=1, col=1)
-    fig.add_hline(y=d["target"]["alt"], line=dict(color=MUTED, dash="dot"),
+    fig.add_hline(y=d["target"]["alt"], line={"color": MUTED, "dash": "dot"},
                   annotation_text=f"target {d['target']['alt']:.0f} km",
                   annotation_position="top right", row=3, col=1)
 

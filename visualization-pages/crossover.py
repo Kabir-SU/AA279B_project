@@ -29,7 +29,7 @@ def build():
     fig = go.Figure()
     fig.add_trace(go.Scatter(
         x=DAYS, y=imp, name="impulsive", mode="lines",
-        line=dict(color=IMPULSIVE, width=3),
+        line={"color": IMPULSIVE, "width": 3},
         hovertemplate="%{x:.0f} d<br>%{y:,.0f} kg<extra>impulsive</extra>",
     ))
     for a in ALPHAS:
@@ -41,7 +41,7 @@ def build():
                 ys.append(v[0])
         fig.add_trace(go.Scatter(
             x=xs, y=ys, name=f"electric, {a} kg/kW", mode="lines",
-            line=dict(color=ELECTRIC, width=3),
+            line={"color": ELECTRIC, "width": 3},
             visible=(a == ALPHAS[DEFAULT]),
             hovertemplate="%{x:.0f} d<br>%{y:,.0f} kg<extra>electric</extra>",
         ))
@@ -53,23 +53,23 @@ def build():
         ratio = impulsive_vehicle(PAYLOAD, dv[DAYS[-1]]).wet / v[0]
         floor = next((d for d in DAYS
                       if electric_vehicle(PAYLOAD, ELECTRIC_DV, float(d), alpha=a)), None)
-        steps.append(dict(
-            method="update", label=f"{a}",
-            args=[{"visible": vis},
+        steps.append({
+            "method": "update", "label": f"{a}",
+            "args": [{"visible": vis},
                   {"title.text":
                    f"Wet mass per satellite at {PAYLOAD:.0f} kg delivered "
                    f"&mdash; power chain {a} kg/kW "
                    f"(electric {ratio:.2f}x lighter at 240 d, "
                    f"infeasible below {floor:.0f} d)"}],
-        ))
+        })
 
     fig.update_layout(**layout(
         f"Wet mass per satellite at {PAYLOAD:.0f} kg delivered "
         f"&mdash; power chain {ALPHAS[DEFAULT]} kg/kW",
         "deployment deadline, days", "wet mass per satellite, kg",
-        yaxis=dict(type="log"),
-        sliders=[dict(active=DEFAULT, currentvalue=dict(prefix="specific mass: ",
-                      suffix=" kg/kW"), pad=dict(t=50), steps=steps)],
+        yaxis={"type": "log"},
+        sliders=[{"active": DEFAULT, "currentvalue": {"prefix": "specific mass: ",
+                      "suffix": " kg/kW"}, "pad": {"t": 50}, "steps": steps}],
     ))
     return write(fig, "crossover",
                  "Impulsive delta-v is sampled live from the drift-orbit optimizer and rises as "

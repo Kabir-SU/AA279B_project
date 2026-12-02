@@ -43,7 +43,7 @@ def build():
         pts = np.array([at(raan, u) for u in us])
         fig.add_trace(go.Scatter3d(
             x=pts[:, 0], y=pts[:, 1], z=pts[:, 2], mode="lines",
-            line=dict(color=RULE, width=3), hoverinfo="skip",
+            line={"color": RULE, "width": 3}, hoverinfo="skip",
             showlegend=(p == 0), name="orbit planes",
         ))
     # target slots
@@ -57,7 +57,7 @@ def build():
             lbl.append(f"w{p}_{n} slot")
     fig.add_trace(go.Scatter3d(
         x=sx, y=sy, z=sz, mode="markers", name="target slots",
-        marker=dict(size=4, color=MUTED), text=lbl,
+        marker={"size": 4, "color": MUTED}, text=lbl,
         hovertemplate="%{text}<extra></extra>",
     ))
     # the measured satellite, one trace per state
@@ -70,12 +70,12 @@ def build():
         first = label.startswith("before")
         fig.add_trace(go.Scatter3d(
             x=arc[:, 0], y=arc[:, 1], z=arc[:, 2], mode="lines",
-            line=dict(color=ELECTRIC, width=7), visible=first,
+            line={"color": ELECTRIC, "width": 7}, visible=first,
             name="gap to slot", hoverinfo="skip",
         ))
         fig.add_trace(go.Scatter3d(
             x=[r[0]], y=[r[1]], z=[r[2]], mode="markers+text", visible=first,
-            marker=dict(size=9, color=ELECTRIC), text=["w1_0"],
+            marker={"size": 9, "color": ELECTRIC}, text=["w1_0"],
             textposition="top center", name="w1_0 (measured)",
             hovertemplate=f"w1_0, {err:+.2f}&deg; from slot<extra></extra>",
         ))
@@ -86,29 +86,29 @@ def build():
         vis = [True] * n_fixed + [False] * (2 * len(ERRORS))
         vis[n_fixed + 2 * i] = vis[n_fixed + 2 * i + 1] = True
         gap = abs(np.deg2rad(err)) * A
-        buttons.append(dict(
-            label=label.capitalize(), method="update",
-            args=[{"visible": vis},
+        buttons.append({
+            "label": label.capitalize(), "method": "update",
+            "args": [{"visible": vis},
                   {"title.text": f"GPS Walker 24/6/1 &mdash; w1_0 is {err:+.2f}&deg; "
                                  f"from its slot, {gap:,.0f} km along track ({label})"}],
-        ))
+        })
 
     gap0 = abs(np.deg2rad(ERRORS['before the phase stage'])) * A
     fig.update_layout(
         template="plotly_white",
-        title=dict(text=f"GPS Walker 24/6/1 &mdash; w1_0 is +162.31&deg; from its slot, "
+        title={"text": f"GPS Walker 24/6/1 &mdash; w1_0 is +162.31&deg; from its slot, "
                         f"{gap0:,.0f} km along track (before the phase stage)",
-                   font=dict(size=18), x=0.01, xanchor="left", y=0.97,
-                   yanchor="top", yref="container", automargin=True),
-        scene=dict(aspectmode="data",
-                   xaxis=dict(title="x, km", showbackground=False),
-                   yaxis=dict(title="y, km", showbackground=False),
-                   zaxis=dict(title="z, km", showbackground=False),
-                   camera=dict(eye=dict(x=1.35, y=1.35, z=0.85))),
-        updatemenus=[dict(type="buttons", direction="right", x=0.01, y=1.0,
-                          xanchor="left", yanchor="bottom", pad=dict(b=8),
-                          buttons=buttons, showactive=True)],
-        margin=dict(l=0, r=0, t=130, b=0), height=740,
+                   "font": {"size": 18}, "x": 0.01, "xanchor": "left", "y": 0.97,
+                   "yanchor": "top", "yref": "container", "automargin": True},
+        scene={"aspectmode": "data",
+                   "xaxis": {"title": "x, km", "showbackground": False},
+                   "yaxis": {"title": "y, km", "showbackground": False},
+                   "zaxis": {"title": "z, km", "showbackground": False},
+                   "camera": {"eye": {"x": 1.35, "y": 1.35, "z": 0.85}}},
+        updatemenus=[{"type": "buttons", "direction": "right", "x": 0.01, "y": 1.0,
+                          "xanchor": "left", "yanchor": "bottom", "pad": {"b": 8},
+                          "buttons": buttons, "showactive": True}],
+        margin={"l": 0, "r": 0, "t": 130, "b": 0}, height=740,
     )
     return write(fig, "walker_shell",
                  "Drag to rotate. Before the phase stage the satellite sits almost antipodal to "

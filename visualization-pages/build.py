@@ -15,29 +15,39 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 
-import cape_transfer  # noqa: E402
-import crossover  # noqa: E402
-import trapezoid  # noqa: E402
-import walker_shell  # noqa: E402
+import cape_transfer
+import crossover
+import orbit_3d
+import steering
+import trapezoid
+import walker_shell
 
 PAGES = [
     (crossover, "crossover",
      "Where impulsive and electric cross over",
-     "Wet mass per satellite at equal delivered payload, with the power-chain "
+     ("Wet mass per satellite at equal delivered payload, with the power-chain "
      "specific mass on a slider. The crossover date moves across the 10-30 kg/kW "
-     "band; the hard floor below 40 days does not."),
+     "band; the hard floor below 40 days does not.")),
     (trapezoid, "trapezoid",
      "Why phase is cheap and the node is not",
-     "Phase and node response to the same semimajor-axis offset, on a log axis. "
-     "The vertical gap is why the two are corrected in separate stages."),
+     ("Phase and node response to the same semimajor-axis offset, on a log axis. "
+     "The vertical gap is why the two are corrected in separate stages.")),
     (cape_transfer, "cape_transfer",
      "Open-loop steering against feedback",
-     "The same 46-degree transfer flown twice. One decays into the 120 km guard "
-     "on day 49; the other arrives. Real propagator output."),
+     ("The same 46-degree transfer flown twice. One decays into the 120 km guard "
+     "on day 49; the other arrives. Real propagator output.")),
+    (orbit_3d, "orbit_3d",
+     "The two transfers as moving orbits",
+     ("Play the osculating orbit forward. One ellipse climbs while staying round; "
+     "the other stretches until its perigee reaches the atmosphere.")),
+    (steering, "steering",
+     "What the steering laws command",
+     ("Throttle and thrust direction over the transfer, sampled from the laws "
+     "themselves, plus one revolution seen from the spacecraft.")),
     (walker_shell, "walker_shell",
      "What 162 degrees of slot error looks like",
-     "The GPS Walker 24/6/1 shell in three dimensions, with one satellite at the "
-     "along-track position it actually reached."),
+     ("The GPS Walker 24/6/1 shell in three dimensions, with one satellite at the "
+     "along-track position it actually reached.")),
 ]
 
 INDEX = """<!doctype html>

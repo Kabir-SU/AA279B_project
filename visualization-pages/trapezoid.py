@@ -34,7 +34,7 @@ def build():
                 fig.add_trace(go.Scatter(
                     x=DA, y=np.abs(vals), mode="lines", visible=(days == DURATIONS[DEFAULT]),
                     name=f"{what} &middot; {label}",
-                    line=dict(color=colour, width=3, dash=dash),
+                    line={"color": colour, "width": 3, "dash": dash},
                     hovertemplate="&Delta;a %{x:.0f} km<br>%{y:.4g}&deg;"
                                   f"<extra>{what}, {label}</extra>",
                 ))
@@ -45,11 +45,11 @@ def build():
         for k in range(per_step):
             vis[i * per_step + k] = True
         ph, nd = response(ORBITS[1][1], ORBITS[1][2], 100.0, days)
-        steps.append(dict(method="update", label=str(days), args=[
+        steps.append({"method": "update", "label": str(days), "args": [
             {"visible": vis},
             {"title.text": f"Response to a semimajor-axis offset over {days} days "
                            f"&mdash; at GPS, &Delta;a = 100 km gives {ph:.1f}&deg; of phase "
-                           f"against {nd:.3f}&deg; of node"}]))
+                           f"against {nd:.3f}&deg; of node"}]})
 
     ph, nd = response(ORBITS[1][1], ORBITS[1][2], 100.0, DURATIONS[DEFAULT])
     fig.update_layout(**layout(
@@ -57,9 +57,9 @@ def build():
         f"&mdash; at GPS, &Delta;a = 100 km gives {ph:.1f}&deg; of phase "
         f"against {nd:.3f}&deg; of node",
         "semimajor-axis offset &Delta;a, km", "accumulated angle, degrees",
-        yaxis=dict(type="log"), xaxis=dict(type="log"),
-        sliders=[dict(active=DEFAULT, currentvalue=dict(prefix="coast duration: ", suffix=" days"),
-                      pad=dict(t=50), steps=steps)],
+        yaxis={"type": "log"}, xaxis={"type": "log"},
+        sliders=[{"active": DEFAULT, "currentvalue": {"prefix": "coast duration: ", "suffix": " days"},
+                      "pad": {"t": 50}, "steps": steps}],
     ))
     return write(fig, "trapezoid",
                  "Both curves are driven by the same offset, so the vertical gap between them is "
