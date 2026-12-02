@@ -49,6 +49,55 @@ def f_sun_for_orbit(a, inc, Omega, jd_ref, n=200):
     return lit / n
 
 
+# Gauss-Legendre nodes for the per-leg element integrals. The integrands
+# u^p*m(u) are smooth and monotone, so a modest order is exact to roundoff
+# and costs microseconds.
+_GL_X, _GL_W = np.polynomial.legendre.leggauss(32)
+SQRT_MU = np.sqrt(MU_EARTH)
+
+
+def _leg_integrals(u_0, u_f, duty, m_start, thrust_km, v_ex, m_dot):
+    """One tangential-thrust burn leg from u_0 to u_f, with mass depletion.
+
+    With u = a^(-1/2), du/dt = -a_T/sqrt(mu). Holding a_T constant makes u
+    linear in t; carrying m(t) instead gives u_0 - u_f =
+    (v_ex/sqrt(mu))*ln(m_start/m_end) -- the rocket equation, since
+    Delta(a^(-1/2)) = Delta_v/sqrt(mu).
+
+    Returns (t_leg, m_end, I3, I7) where Ip = integral of u**p dt over the
+    leg. I3 feeds mean motion (n = sqrt(mu)*u^3), I7 feeds secular J2 nodal
+    regression (Omega_dot ~ a^(-7/2) = u^7).
+    """
+    delta_v = abs(u_0 - u_f) * SQRT_MU
+    m_end = m_start * np.exp(-delta_v / v_ex)
+    t_leg = (m_start - m_end) / (duty * m_dot)
+
+    lo, hi = min(u_0, u_f), max(u_0, u_f)
+    u = 0.5 * (hi - lo) * _GL_X + 0.5 * (hi + lo)
+    m_u = m_start * np.exp(-np.abs(u - u_0) * SQRT_MU / v_ex)
+    scale = 0.5 * (hi - lo) * SQRT_MU / (duty * thrust_km)
+    i_3 = scale * np.dot(_GL_W, u ** 3 * m_u)
+    i_7 = scale * np.dot(_GL_W, u ** 7 * m_u)
+    return t_leg, m_end, i_3, i_7
+
+
+def hardware(thrust_params):
+    """(thrust [kg*km/s^2], exhaust velocity [km/s], mass flow [kg/s]).
+
+    Accepts (power_W, eta, isp_s), the avg.py convention, or (thrust_N,
+    isp_s) for a thruster specified by force -- which is how `sim.Thruster`
+    and the GPS scenarios state it.
+    """
+    if len(thrust_params) == 2:
+        thrust_n, isp = thrust_params
+    else:
+        power, eta, isp = thrust_params
+        thrust_n = 2.0 * eta * power / (G0 * isp)
+    thrust_km = thrust_n * 1e-3
+    v_ex = G0 * isp * 1e-3
+    return thrust_km, v_ex, thrust_km / v_ex
+
+
 @dataclass
 class TrapezoidPlan:
     """Per-sat symmetric trapezoid-in-a profile.
@@ -67,6 +116,10 @@ class TrapezoidPlan:
     a_T: float                        # raw thrust magnitude [km/s²]
     f_sun_up: np.ndarray              # (N,) duty cycle used for the raise leg (1.0 if eclipse off)
     f_sun_dn: np.ndarray              # (N,) duty cycle used for the lower leg (1.0 if eclipse off)
+    # Set only by `plan_phase_trapezoid`: the along-track phase the stage
+    # buys. `delta_omega_targets` then carries the RAAN the stage spends as
+    # a side effect, which is small but not zero.
+    delta_theta_targets: np.ndarray | None = None
 
 
 def plan_trapezoid(parking, target_delta_raan, t_total, thrust_params, mass_0,
@@ -120,51 +173,18 @@ def plan_trapezoid(parking, target_delta_raan, t_total, thrust_params, mass_0,
 
     # Mass-aware constants. Thrust and mass flow are fixed by the hardware;
     # acceleration is not, because the vehicle gets lighter as it burns.
-    thrust_km = 2.0 * eta * power / (G0 * isp) * 1e-3   # [kg·km/s²]
-    v_ex = G0 * isp * 1e-3                              # [km/s]
-    m_dot = thrust_km / v_ex                            # [kg/s]
+    thrust_km, v_ex, m_dot = hardware(thrust_params)
 
-    sqrt_mu = np.sqrt(MU_EARTH)
     u_0 = 1.0 / np.sqrt(a_0)
     omega_dot_0 = j2_omega_dot(a_0, e_0, i_0)
     inv_a0_72 = a_0 ** -3.5
     coef = omega_dot_0 * a_0 ** 3.5       # Ω̇₀·a₀^(7/2)
-    # Fixed Gauss-Legendre nodes for the per-leg Ω̇ integral. The integrand
-    # u⁷·m(u) is smooth and monotone, so a modest order is exact to roundoff
-    # and costs microseconds.
-    _gl_x, _gl_w = np.polynomial.legendre.leggauss(32)
 
     def leg(a_f, duty, m_start):
-        """One burn leg a₀ ↔ a_f at duty cycle `duty`, starting at `m_start`.
-
-        With tangential thrust on a near-circular orbit and u = a^(−1/2),
-        du/dt = −a_T/√μ. Holding a_T constant — what the original closed
-        form does — makes u linear in t and the Ω̇ integral a polynomial.
-        It also makes both legs take the same time, which is wrong: the
-        lowering leg runs on a lighter vehicle and is quicker.
-
-        Carrying m(t) = m_start − duty·ṁ·t instead gives
-        u₀ − u_f = (v_ex/√μ)·ln(m_start/m_end), i.e. the rocket equation,
-        since Δ(a^(−1/2)) = Δv/√μ. Hence
-
-            Δv    = |u_start − u_f|·√μ
-            m_end = m_start·exp(−Δv/v_ex)
-            T     = (m_start − m_end)/(duty·ṁ)
-
-        Returns (T_leg, m_end, ∫a^(−7/2)dt over the leg).
-        """
-        u_f = 1.0 / np.sqrt(a_f)
-        delta_v = abs(u_0 - u_f) * sqrt_mu
-        m_end = m_start * np.exp(-delta_v / v_ex)
-        t_leg = (m_start - m_end) / (duty * m_dot)
-
-        # ∫u⁷dt = √μ/(duty·F)·∫u⁷·m(u)du, with m(u) following the same
-        # exponential in |u − u_start| that the rocket equation gives.
-        lo, hi = min(u_0, u_f), max(u_0, u_f)
-        u = 0.5 * (hi - lo) * _gl_x + 0.5 * (hi + lo)
-        m_u = m_start * np.exp(-np.abs(u - u_0) * sqrt_mu / v_ex)
-        integral = 0.5 * (hi - lo) * np.dot(_gl_w, u ** 7 * m_u)
-        return t_leg, m_end, sqrt_mu / (duty * thrust_km) * integral
+        """One burn leg a₀ ↔ a_f; see `_leg_integrals` for the derivation."""
+        t_leg, m_end, _, i_7 = _leg_integrals(
+            u_0, 1.0 / np.sqrt(a_f), duty, m_start, thrust_km, v_ex, m_dot)
+        return t_leg, m_end, i_7
 
     def delta_omega_asymm(a_f, duty_up, duty_dn, s):
         """ΔΩ relative to a satellite that stays at a₀ for `t_total`.
@@ -384,3 +404,126 @@ def phasing_thruster(plan: TrapezoidPlan, mass_0, isp):
     from sim import Thruster
 
     return Thruster(max_thrust=plan.a_T * mass_0 * 1000.0, isp=isp)
+
+
+def plan_phase_trapezoid(parking, target_delta_theta, t_window, thrust_params,
+                         mass_start):
+    """Trapezoid in semimajor axis that buys along-track phase.
+
+    The low-thrust counterpart of `deployment.plan_phasing`, and the second
+    stage of the architecture Apa uses: its drift-orbit optimization
+    neglects phasing cost and estimates it afterwards (Sect. 6.5.2), so
+    plane first, slot second. A separate stage is needed because the
+    steering laws decline the job -- Ruggiero "explicitly omits
+    true-anomaly targeting" and Varga's Q-law "leaves final anomaly free".
+    Leomanni's Eq. (27) is the alternative, fixing terminal longitude
+    inside a direct-collocation transcription; this is the cheap version.
+
+    The mechanism is the leading Keplerian term already in the repo's
+    review (`docs/low_thrust_constellation_research.md`):
+
+        dtheta/dt ~ delta_n ~ -(3/2)*n*(delta_a/a)
+
+    so a *lower* orbit gains phase. Phase comes from the same drift-altitude
+    knob as RAAN, which is why the two cannot be hit by one trapezoid -- but
+    they are wildly different in sensitivity. At 500 km the phase rate is
+    ~535x the nodal rate for the same delta_a, independent of delta_a, so a
+    phase stage sized for tens of degrees perturbs RAAN by hundredths of a
+    degree. That asymmetry is what makes the sequential split work rather
+    than merely convenient.
+
+    target_delta_theta : (N,) phase to gain on the reference [rad]. Positive
+        means move ahead, which needs a *lower* orbit.
+    t_window           : seconds available after the RAAN stage.
+    mass_start         : (N,) mass at the start of this stage [kg].
+
+    Returns a TrapezoidPlan whose `delta_theta_targets` holds the requested
+    phase and whose `delta_omega_targets` holds the RAAN each satellite
+    spends achieving it.
+    """
+    a_0, e_0, i_0 = parking
+    thrust_km, v_ex, m_dot = hardware(thrust_params)
+    u_0 = 1.0 / np.sqrt(a_0)
+    inv_a0_32 = a_0 ** -1.5
+    inv_a0_72 = a_0 ** -3.5
+    omega_coef = j2_omega_dot(a_0, e_0, i_0) * a_0 ** 3.5
+
+    targets = np.asarray(target_delta_theta, dtype=float)
+    masses = np.broadcast_to(np.asarray(mass_start, dtype=float),
+                             targets.shape)
+    n = len(targets)
+    delta_a = np.zeros(n)
+    t_up = np.zeros(n)
+    t_dn = np.zeros(n)
+    spent_raan = np.zeros(n)
+
+    def stage(a_f, m_0):
+        """(t_first, t_second, integral_u3, integral_u7) for the trapezoid."""
+        u_f = 1.0 / np.sqrt(a_f)
+        t_1, m_1, i3_1, i7_1 = _leg_integrals(u_0, u_f, 1.0, m_0,
+                                              thrust_km, v_ex, m_dot)
+        t_2, _, i3_2, i7_2 = _leg_integrals(u_0, u_f, 1.0, m_1,
+                                            thrust_km, v_ex, m_dot)
+        t_c = t_window - t_1 - t_2
+        i_3 = i3_1 + i3_2 + t_c * u_f ** 3
+        i_7 = i7_1 + i7_2 + t_c * u_f ** 7
+        return t_1, t_2, i_3, i_7
+
+    def delta_theta(a_f, m_0):
+        _, _, i_3, _ = stage(a_f, m_0)
+        return SQRT_MU * (i_3 - t_window * inv_a0_32)
+
+    for k, d_theta in enumerate(targets):
+        if d_theta == 0.0:
+            continue
+        # Positive phase gain needs a lower orbit, so the sign is inverted
+        # relative to the RAAN stage.
+        s = -float(np.sign(d_theta))
+        m_0 = float(masses[k])
+
+        lo, hi = (a_0 * (1.0 + 1e-9), 2.0 * a_0) if s > 0 else (
+            R_EARTH + 150.0, a_0 * (1.0 - 1e-9))
+        far = hi if s > 0 else lo
+        t_1, t_2, _, _ = stage(far, m_0)
+        if t_1 + t_2 > t_window:                 # bisect for what fits
+            for _ in range(80):
+                mid = 0.5 * (lo + hi)
+                t_1, t_2, _, _ = stage(mid, m_0)
+                inner = t_1 + t_2 <= t_window
+                if s > 0:
+                    lo, hi = (mid, hi) if inner else (lo, mid)
+                else:
+                    lo, hi = (lo, mid) if inner else (mid, hi)
+            far = 0.5 * (lo + hi)
+
+        reach = delta_theta(far, m_0)
+        if abs(reach) < abs(d_theta):
+            raise ValueError(
+                f"Infeasible: sat {k} target dtheta = "
+                f"{np.rad2deg(d_theta):+.2f} deg exceeds max reach "
+                f"{np.rad2deg(reach):+.2f} deg in "
+                f"{t_window / DAY_TO_SEC:.2f} d"
+            )
+        bracket = (a_0 * (1.0 + 1e-9), far) if s > 0 else (far, a_0 * (1.0 - 1e-9))
+        a_f = brentq(lambda x, m=m_0, tgt=d_theta:
+                     delta_theta(x, m) - tgt, *bracket)
+
+        t_1, t_2, _, i_7 = stage(a_f, m_0)
+        delta_a[k] = a_f - a_0
+        t_up[k], t_dn[k] = (t_1, t_2) if s > 0 else (t_2, t_1)
+        spent_raan[k] = omega_coef * (i_7 - t_window * inv_a0_72)
+
+    return TrapezoidPlan(
+        delta_omega_targets=spent_raan,
+        delta_a=delta_a,
+        t_burn_up=t_up,
+        t_burn_dn=t_dn,
+        t_coast=t_window - t_up - t_dn,
+        t_total=float(t_window),
+        a_0=float(a_0),
+        i_0=float(i_0),
+        a_T=float(thrust_km / float(np.max(masses))),
+        f_sun_up=np.ones(n),
+        f_sun_dn=np.ones(n),
+        delta_theta_targets=targets,
+    )

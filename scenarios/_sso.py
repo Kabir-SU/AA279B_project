@@ -25,7 +25,7 @@ from constants import (
     MU_EARTH,
     R_EARTH,
 )
-from control import edelbaum_open_loop
+from control import edelbaum_open_loop, ruggiero_feedback
 from planner import algorithm_1, make_w_ecl
 from plots import finish_plots, plot_target_constellation, summary
 from sim import Satellite, Simulator, Thruster
@@ -57,6 +57,18 @@ class LaunchSite:
     nsteps differs between the existing scenarios for no reason anyone
     recorded. It is kept per-site so this refactor changes no output;
     unifying it is a separate decision.
+
+    control is per-site because the open-loop law is sufficient for a short
+    transfer and fatal for a long one. See the two instances below.
+
+    node_offset calibrates the launch node against the propagator, the way
+    `deployment` calibrates its transfers. The launch-time iteration in
+    `build` closes on `planner.algorithm_1`'s predicted duration and nodal
+    drift; a feedback controller flies a different path through (a, i), and
+    since Omega-dot goes as cos(i)/a^3.5 it accumulates a very different
+    node. Measured open-loop that mismatch is small, under feedback it is
+    140 degrees. Re-measure with `passes` of: fly, read the node error,
+    subtract it from the offset. Convergence is about 3x per pass.
     """
 
     name: str
@@ -66,6 +78,8 @@ class LaunchSite:
     inclination: float
     heading: float
     nsteps: int
+    control: str = "open-loop"
+    node_offset: float = 0.0
 
 
 CAPE_CANAVERAL = LaunchSite(
@@ -77,6 +91,12 @@ CAPE_CANAVERAL = LaunchSite(
     # Northeast circular velocity into an ISS-inclination orbit.
     heading=np.arcsin(np.cos(np.deg2rad(51.6)) / np.cos(np.deg2rad(28.392))),
     nsteps=5000,
+    # 46 degrees of plane change over 50 days. The open-loop law cannot
+    # hold eccentricity across that many eclipse seasons: e reached 0.10,
+    # perigee hit the 120 km guard on day 49 and the transfer never
+    # arrived. Feedback closes it to e ~ 1e-3.
+    control="ruggiero",
+    node_offset=np.deg2rad(122.1783),
 )
 
 VANDENBERG = LaunchSite(
@@ -87,6 +107,14 @@ VANDENBERG = LaunchSite(
     inclination=np.pi / 2,
     heading=np.pi,  # due south gives a 90-degree polar insertion orbit
     nsteps=2000,
+    # Only 7.8 degrees of plane change, over 9 days: eclipse never gets
+    # long enough to build eccentricity, so the open-loop law arrives
+    # intact (e = 0.0017) and does it on 27 kg. Feedback also works here
+    # and reaches e = 5e-4, but costs 41 kg for an orbit that was already
+    # good enough -- so the cheaper law stays. The contrast with Cape is
+    # the finding, not an inconsistency.
+    control="open-loop",
+    node_offset=0.0,
 )
 
 
@@ -100,8 +128,9 @@ def sun_vector(t):
     return sun_direction_eci(EPOCH_JD + t / DAY_TO_SEC)
 
 
-def build(site, eclipses=True):
+def build(site, eclipses=True, control=None):
     """Spacecraft, plan and launch geometry for one site."""
+    control = site.control if control is None else control
     up = np.array(
         [
             np.cos(site.latitude) * np.cos(site.longitude),
@@ -134,8 +163,12 @@ def build(site, eclipses=True):
             break
         initial_node = corrected
 
-    # Rotate the site into the chosen inertial orientation at insertion.
-    angle = profile["Omega"][0] - node
+    # Rotate the site into the chosen inertial orientation at insertion,
+    # plus the calibrated offset. The offset belongs to the steering law it
+    # was measured with, so overriding `control` drops it rather than
+    # applying a calibration for a trajectory that is no longer flown.
+    offset = site.node_offset if control == site.control else 0.0
+    angle = profile["Omega"][0] - node + offset
     rotation = np.array(
         [
             [np.cos(angle), -np.sin(angle), 0],
@@ -149,17 +182,30 @@ def build(site, eclipses=True):
         r, v, mass=MASS_0, area=AREA_M2, cd=CD,
         name=f"{site.label} to SSO",
         thruster=Thruster(THRUST_N, ISP), dry_mass=DRY_MASS,
-        thrust_command=edelbaum_open_loop(
-            profile, eclipses=eclipses, sun_direction=sun_vector,
-            duration=duration,
+        thrust_command=(
+            ruggiero_feedback(
+                TARGET_A, TARGET_I, eclipses=eclipses,
+                sun_direction=sun_vector, thrust=THRUST_N,
+                eccentricity_gain=200.0, tolerances=(2.0, 1e-4, 1e-4),
+            )
+            if control == "ruggiero" else
+            edelbaum_open_loop(
+                profile, eclipses=eclipses, sun_direction=sun_vector,
+                duration=duration,
+            )
         ),
     )
     return sat, profile, dv, duration
 
 
-def run(site, show=True, eclipses=True):
+def run(site, show=True, eclipses=True, control=None):
     """Fly one site's transfer and write its figures."""
-    sat, _profile, dv, duration = build(site, eclipses)
+    control = site.control if control is None else control
+    sat, _profile, dv, duration = build(site, eclipses, control)
+    # A feedback law spends thrust holding eccentricity, so it climbs more
+    # slowly than the Edelbaum plan assumes and needs room past the plan's
+    # nominal duration; the open-loop law is flown exactly to plan.
+    horizon = 1.7 * duration if control == "ruggiero" else duration
     fuel = MASS_0 * (-np.expm1(-dv * 1000 / (ISP * G0)))
     print(
         f"Initial orbit: {INJECTION_ALT:.0f} km above {site.label}, "
@@ -174,13 +220,14 @@ def run(site, show=True, eclipses=True):
         f"Planner: {duration / DAY_TO_SEC:.3f} days, {dv * 1000:.2f} m/s, "
         f"{fuel:.3f} kg propellant"
     )
+    print(f"Steering: {control}, horizon {horizon / DAY_TO_SEC:.1f} days")
 
     sim = Simulator([sat], perturbations=("J2", "drag"), rtol=1e-9, atol=1e-11)
     times, states = sim.propagate(
-        (0, duration), t_eval=np.linspace(0, duration, site.nsteps),
+        (0, horizon), t_eval=np.linspace(0, horizon, site.nsteps),
         max_step=120, min_altitude=DECAY_ALT,
     )
-    if times[-1] < duration:
+    if times[-1] < horizon:
         print(
             f"Stopped at {DECAY_ALT:.0f} km altitude after "
             f"{times[-1] / DAY_TO_SEC:.3f} days; SSO not reached."

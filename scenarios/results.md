@@ -64,10 +64,10 @@ Initial orbit: 300 km above Cape Canaveral, i=51.600 deg
 Target: 600 km dawn-dusk SSO, i=97.788 deg
 Inertial velocity heading: 44.92 deg clockwise from north
 Planner: 49.948 days, 9043.90 m/s, 132.324 kg propellant
-Stopped at 120 km altitude after 49.140 days; SSO not reached.
+Steering: ruggiero, horizon 84.9 days
 [plots] saved to scenarios/plots/cape_canaveral_sso/
-Propagated: a-R_E=843.23 km, e=0.10068, i=96.546 deg
-RAAN error=-1.477 deg, fuel=130.470 kg
+Propagated: a-R_E=596.61 km, e=0.00092, i=97.793 deg
+RAAN error=0.132 deg, fuel=168.422 kg
 ```
 
 ## vandenberg_sso
@@ -79,6 +79,7 @@ Initial orbit: 300 km above Vandenberg, i=90.000 deg
 Target: 600 km dawn-dusk SSO, i=97.788 deg
 Inertial velocity heading: 180.00 deg clockwise from north
 Planner: 9.216 days, 1636.99 m/s, 27.061 kg propellant
+Steering: open-loop, horizon 9.2 days
 [plots] saved to scenarios/plots/vandenberg_sso/
 Propagated: a-R_E=585.90 km, e=0.00165, i=97.800 deg
 RAAN error=0.036 deg, fuel=27.065 kg
@@ -195,7 +196,7 @@ Slot phases are initial guesses; the planner does not enforce final phasing.
 
 ## gps_deployment_one_ruggiero_sat4
 
-`python -m scenarios.gps_deployment --mode one --satellite 4 --control ruggiero --max-days 70 --no-show` -> **ok**
+`python -m scenarios.gps_deployment --mode one --satellite 4 --control ruggiero --max-days 70 --phase-days 40 --no-show` -> **ok**
 
 ```
 w1_0: 48.74 days, 8421.5 m/s, planned fuel 124.46 kg
@@ -203,6 +204,10 @@ Propagating 1 satellites for 70.00 days...
 [plots] saved to scenarios/plots/gps_deployment_one_ruggiero_sat4/
 Osculating errors at the propagation end relative to moving Walker targets:
 w1_0: altitude=20197.8 km, e=0.0001, i=54.94 deg, RAAN error=-43.87 deg, phase error=162.31 deg, fuel=133.35 kg
+
+Closing slot phase over 40.00 days (1 satellites)...
+     sat   da [km]  before [deg]  after [deg]  prop [kg]  a err [km]         e
+    w1_0    100.81        163.27        -0.28      0.182       1.280  6.83e-03
 Slot phases are initial guesses; the planner does not enforce final phasing.
 ```
 

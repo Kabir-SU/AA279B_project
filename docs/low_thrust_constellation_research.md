@@ -115,7 +115,28 @@ Evidence for every claim is cited inline; nothing here is speculative.
 ### 1. Low-thrust steering — the blocker
 
 1. ~~Replace the open-loop beta interpolation with Gauss-variational feedback.~~ **Done.** `control.ruggiero_feedback`, selected by `gps_deployment --control {open-loop,ruggiero}`. Converges a, e and i by day 60 (20198 km, e = 1e-4, i = 54.94 deg) for 134 kg against the open-loop law's 124 kg over 48.7 days.
-2. ~~Bring eccentricity into the controlled set: runs end at e = 0.12-0.15 against Apa's Assumption 1 of e <= 0.05.~~ **Done** by item 1: `ruggiero_feedback` reaches e = 1e-4. Open-loop still ends at e = 0.15, and `cape_canaveral_sso` still decays at the 120 km guard for exactly that reason — the controller is not yet wired into the SSO scenarios.
+2. ~~Bring eccentricity into the controlled set: runs end at e = 0.12-0.15 against Apa's Assumption 1 of e <= 0.05.~~ **Done** by item 1: `ruggiero_feedback` reaches e = 1e-4, and the SSO scenarios now use it where it is needed.
+
+   `cape_canaveral_sso` was the clearest failure: 46 degrees of plane change
+   over 50 days, e growing to 0.10 and perigee hitting the 120 km guard on
+   day 49 without ever arriving. Under feedback it reaches **596.6 km,
+   e = 9.2e-4, i = 97.793 deg, RAAN error 0.132 deg** for 168 kg.
+
+   Two things had to come with it. The scenario needs a horizon past the
+   plan's nominal duration (1.7x), because a law spending thrust on
+   eccentricity climbs more slowly than the Edelbaum arc assumes. And the
+   launch node needed recalibrating: `build`'s launch-time iteration closes
+   on `algorithm_1`'s predicted nodal drift, but Omega-dot goes as
+   cos(i)/a^3.5, so a feedback trajectory through different (a, i) arrives
+   **140 degrees** away. `LaunchSite.node_offset` carries the measured
+   correction (+122.1783 deg for Cape), converging ~3x per pass over five
+   flights.
+
+   `vandenberg_sso` deliberately keeps the open-loop law. Its 7.8 degree
+   plane change takes 9 days, too short for eclipse to build eccentricity,
+   so it already arrives at e = 0.0017 on 27 kg; feedback reaches e = 5e-4
+   but costs 41 kg. Open-loop failing on one transfer and sufficing on the
+   other, for a reason that is just exposure time, is the finding.
 3. Handle eclipse inside the controller rather than by zeroing throttle (Kluever). `ruggiero_feedback` still zeroes throttle in shadow; it recovers because it redirects afterwards, not because the blackout is modelled.
 4. ~~Benchmark Varga's equinoctial Q-law against Ruggiero.~~ **Tried and removed.** It closed the node well (0.06 deg against Ruggiero's ~44) but its weights did not transfer between target planes, and the node is cheaper to buy with launch timing than with thrust. Kept out of the tree rather than carried unused; see git history if it is wanted back.
 5. ~~Retire `control.circularization_weight`.~~ **Removed.** It was a throttle weight, never a steering change, so it could only subtract: measured on satellite 4 it bought 10% in e and cost 32 deg of inclination, 2700 km of altitude, and 48 kg of unburnt propellant, having zeroed the throttle for the final 13 days. The eccentricity-barrier idea survives as `ruggiero_feedback`'s `eccentricity_gain`, which redirects thrust instead of withholding it.
@@ -123,7 +144,24 @@ Evidence for every claim is cited inline; nothing here is speculative.
 
 ### 2. Low-thrust phasing — a second, independent failure
 
-7. Add a slot-targeting layer; the planner states it does not target final phase. Open-loop finishes 141 deg out, `ruggiero` 162 deg — closing a, e and i does not help the phase, and costs some of it.
+7. ~~Add a slot-targeting layer; the planner states it does not target final phase. Open-loop finishes 141 deg out, `ruggiero` 162 deg — closing a, e and i does not help the phase, and costs some of it.~~ **Done.** `phasing.plan_phase_trapezoid`, run from `gps_deployment --phase-days`. On satellite 4 the 162.31 deg error closes to **0.28 deg over 40 days for 0.182 kg** of a 500 kg vehicle.
+
+   Two things make it cheap. Phase and RAAN ride the same drift-altitude
+   knob, but at GPS altitude the along-track rate 1.5·n·Δa/a is ~500x the
+   nodal rate, so a stage sized for 162 deg of phase perturbs the node by
+   hundredths of a degree. And Δv scales with Δa, so a longer window is both
+   more accurate and cheaper: 40 days costs 0.182 kg and lands at 0.28 deg,
+   where 10 days costs 0.739 kg and lands at 1.03 deg — the short window
+   needs Δa = 412 km, whose burn is a fraction of one 12-hour revolution and
+   so pumps e to 2.4e-2 instead of staying circular.
+
+   The drift correction must use a **mean** semimajor axis. Sampling the
+   osculating value once at the end of the transfer reads J2 short-period
+   oscillation — the same order as the real SMA error, which findings Sect. 4
+   puts at 1.67 km — and converts it into a fictitious secular drift worth
+   3.6 deg over a 40-day stage, larger than the error being corrected.
+   Averaging over the last two revolutions took the residual from 3.01 deg
+   to 0.28 deg.
 8. ~~Decide whether phase is closed inside the controller or by a terminal drift, the low-thrust counterpart of `deployment.plan_phasing`.~~ **Decided for RAAN, open for slot phase.** `phasing.py` buys RAAN by a terminal differential-J2 drift, sequentially rather than inside the controller. The same trapezoid should give slot phase through the mean-motion term, which is not implemented.
 9. Note that fixing eccentricity will not move the phase error: they are separate defects bundled in one output line.
 
