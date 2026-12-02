@@ -100,6 +100,59 @@ This section was an assessment only; the items marked **Resolved** were fixed in
 
 Compare sequential acquisition/phasing, a coupled drift plan, and a collocation-refined coupled plan. Keep injection conditions, available thrust, perturbations, terminal tolerances, and deadline identical. This combines the supplied papers into a testable contribution without claiming novelty from the literature review alone.
 
+### Why only the sequential arm was built
+
+The coupled and collocation-refined arms are **not explored**, and the reason
+is a sensitivity result rather than a lack of time.
+
+Comparing the two thrust directions at *equal propellant* — the fair
+comparison, since that is what a coupled plan would be reallocating — an
+along-track impulse moves semimajor axis by `da = 2a·dv/v`, and through it
+eccentricity and along-track phase; a normal impulse moves inclination by
+`di = dv/v` and the node by `dOm = dv/(v·sin i)`. Per 1 m/s:
+
+| | along-track | normal |
+|---|---|---|
+| GPS, a = 26578 km, over 40 d | phase **−22.35°**, RAAN 0.0028° | incl 0.0148°, RAAN 0.0186° |
+| LEO, a = 6878 km, over 140 d | phase **−302.28°**, RAAN 0.5649° | incl 0.0075°, RAAN 0.1244° |
+
+Phase responds **1200x** (GPS) to **2429x** (LEO) more strongly per m/s than
+the node does. The elements therefore separate cleanly into a cheap, highly
+sensitive group (phase, `a`, `e`, all driven along-track) and an expensive,
+weakly sensitive one (`Omega`, `i`, driven normal), with almost no
+interaction between them.
+
+That bounds what coupling could win. Measured on the GPS satellite the budget
+is 168.4 kg for the transfer, 56.9 kg for the RAAN stage and **0.18 kg** for
+the slot-phase stage — so a coupled plan that absorbed phasing *entirely for
+free* would save **0.08%** of the total. Collocation buys the same bounded
+prize for Leomanni-scale machinery.
+
+Stated as a result: the sequential architecture is near-optimal here not by
+assumption but because the Gauss sensitivities make the two corrections
+nearly independent.
+
+Two obvious objections do not survive checking.
+
+**A tighter deadline does not create the competition.** Electric is
+infeasible below about 50 days on power-system mass alone, and at the
+shortest feasible deadline (60 d) a 10-day phasing stage is 17% of the
+schedule, falling to 4% at 240 d. The regime where electric is flyable but
+cannot absorb a phasing stage is empty: the same floor that rules out short
+deadlines already excludes it. Choosing electric propulsion has committed
+the mission to months before phasing is considered.
+
+**A larger plane change does not either.** It raises the normal-direction
+cost, which widens the asymmetry rather than making the two groups compete.
+
+Coupling would matter where the along-track knob is unavailable: a repeat
+ground track, altitude box or frozen orbit that pins `a` and so removes the
+cheap phase correction. It would also matter where the satellites' drift
+stages have to be deconflicted against one another — Apa notes that
+independent single-satellite feasibility does not establish
+constellation-wide feasibility, and nothing here checks separation between
+deploying spacecraft.
+
 Reading priority: Apa for architecture and assumptions; Ruggiero for the first controller; Varga for nonsingular feedback; Leomanni for refinement; Kim for solution reuse; KS as a representation benchmark; the survey throughout for context.
 
 Source scope: the original seven PDFs were reviewed through extracted text (the Kluever and Sumanth rows above were added later, from the citations already carried in `planner.py`, `avg.py` and `leo_to_geo_case_a.py` rather than from a fresh read), with emphasis on formulations and assumptions. One page of the Apa PDF did not extract; its principal assumptions, formulation, and conclusions were readable. Selected primary online copies were also checked: [Apa publisher version](https://link.springer.com/article/10.1007/s40295-026-00580-4), [Leomanni author copy](https://www.giannibi.net/research/papers/jsr21.pdf), [KS author copy](https://rexlab.ri.cmu.edu/papers/ks_low_thrust.pdf), and [KS accompanying implementation](https://github.com/RoboticExplorationLab/KSLowThrust).
