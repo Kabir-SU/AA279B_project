@@ -11,7 +11,7 @@ import numpy as np
 from constants import MU_EARTH, R_EARTH, DAY_TO_SEC
 from sun import sun_direction_eci, in_earth_shadow
 from sim import Satellite, Simulator
-from mee import mee, averaged as av
+from mee import mee, averaged as av, environment as env
 
 _LG = 2.0 * np.pi * np.arange(120) / 120
 
@@ -24,7 +24,7 @@ def _primer(x, lam, L):
 
 
 def steering_thrust_fn(lam_of_t, mass_of_t, sc, eclipse, jd0,
-                       eta_of_t=None, t_window=(0.0, np.inf)):
+                       eta_of_t=None, t_window=(0.0, np.inf), shadow="cylinder"):
     """thrust_fn(t, state) for one or more sats.
 
     lam_of_t, mass_of_t, eta_of_t, t_window may each be a single callable /
@@ -42,8 +42,14 @@ def steering_thrust_fn(lam_of_t, mass_of_t, sc, eclipse, jd0,
             if not (t0 <= t <= t1):
                 continue
             r, v = state[i, :3], state[i, 3:]
-            if sun_hat is not None and in_earth_shadow(r, sun_hat):
-                continue
+            illum = 1.0
+            if sun_hat is not None:
+                if shadow == "cylinder":
+                    illum = 0.0 if in_earth_shadow(r, sun_hat) else 1.0
+                else:
+                    illum = float(env.illumination(r, env.AU_KM * sun_hat))
+                if illum < 1e-6:
+                    continue
             x = mee.rv_to_mee(r, v)
             lam = per(lam_of_t, i)(t)
             u = _primer(x[:5], lam, x[5])
@@ -58,7 +64,7 @@ def steering_thrust_fn(lam_of_t, mass_of_t, sc, eclipse, jd0,
             uh = u / np.linalg.norm(u)
             ir, it, ih = mee.rtn_basis(r, v)
             a_T = sc.thrust_N / per(mass_of_t, i)(t) * 1e-3
-            acc[i] = a_T * (uh[0] * ir + uh[1] * it + uh[2] * ih)
+            acc[i] = illum * a_T * (uh[0] * ir + uh[1] * it + uh[2] * ih)
         return acc
 
     return thrust_fn
@@ -104,7 +110,7 @@ def osculating_start(y_mean, jd0, perturbations=("J2",), n_iter=4):
         rate = np.polyfit(tt, ell, 1)[0]
         # d(ell_dot)/dp ~ -1.5 n / p  -> Newton step on osculating p
         n = np.sqrt(MU_EARTH / x[0] ** 3)
-        x[0] -= (ell_dot[0] - rate) / (-1.5 * n / x[0])
+        x[0] -= (rate - ell_dot[0]) / (-1.5 * n / x[0])
     return mee.mee_to_rv(*x, L0)
 
 

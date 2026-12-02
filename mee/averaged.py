@@ -10,7 +10,9 @@ Thrust direction is the primer vector u = A^T lambda / |A^T lambda|
 scaled by 1/R_EARTH (canonical units) so all costates are O(1).
 Relative-effectivity coasting (Shannon Eqs. 36-38): throttle
     delta = logistic(k_eff (eta_hat - eta_cut)),  eta_hat in [0, 1] over the orbit.
-Eclipse: logistic Aziz shadow (environment.illumination) multiplies thrust.
+Eclipse: thrust terms are integrated over the analytic sunlit arc
+(environment.sunlit_arc) with Gauss-Legendre nodes; see that docstring for why
+the Aziz logistic of Shannon Eq. 25 is not sampled directly.
 
 J2 enters via closed-form secular rates (Vallado 9-41) mapped to MEE; this
 matches quadrature-averaging J2 through the Gauss matrix (verify.py G2).
@@ -50,7 +52,7 @@ class Config:
     n_steps: int = 200                    # RK4 steps on the thrust arc
     eclipse: bool = True
     use_eta: bool = False                 # effectivity coasting on/off
-    k_eff: float = 200.0
+    k_eff: float = 100.0
     shield: str = "5gcm2"
 
 
@@ -100,25 +102,43 @@ def interp_nodes(nodes, tau):
     return (1.0 - fr) * nodes[b, i0] + fr * nodes[b, i0 + 1]
 
 
+_GL = {}
+
+
+def _gauss_legendre(n):
+    if n not in _GL:
+        x, w = np.polynomial.legendre.leggauss(n)
+        _GL[n] = (0.5 * (x + 1.0), 0.5 * w)                   # on [0, 1], sum(w) = 1
+    return _GL[n]
+
+
 def rhs(t, y, lam, eta_cut, sc, cfg, diag=False):
     """Averaged rates (B, 8). t (B,) seconds since t=0, lam (B, 5), eta_cut (B,)."""
     L, cL, sL = _grid(cfg.n_L)
     p, f, g, h, k = _guard(y)
     m = y[:, 6:7]
+    B = y.shape[0]
 
-    G = mee.gve(p, f, g, h, k, L)                            # (B, nL, 7, 3)
+    # Thrust quadrature: Gauss-Legendre over the sunlit arc when eclipsing,
+    # periodic trapezoid over the full orbit otherwise. wq sums to the
+    # sunlit fraction of the orbit in true longitude.
+    if cfg.eclipse:
+        sun_hat = env.sun_position_eci(cfg.jd0 + t / DAY_TO_SEC) / env.AU_KM
+        L0, arc = env.sunlit_arc(p, f, g, h, k, sun_hat)
+        xg, wg = _gauss_legendre(cfg.n_L)
+        Lq = L0[:, None] + arc[:, None] * xg[None, :]
+        wq = (arc / (2.0 * np.pi))[:, None] * wg[None, :]
+    else:
+        Lq = np.broadcast_to(L, (B, cfg.n_L))
+        wq = np.full((B, cfg.n_L), 1.0 / cfg.n_L)
+    cq, sq = np.cos(Lq), np.sin(Lq)
+
+    G = mee.gve(p, f, g, h, k, Lq)                           # (B, n, 7, 3)
     lam_c = lam.copy()
     lam_c[:, 0] = lam_c[:, 0] / R_EARTH
     u = np.einsum("bi,bnij->bnj", lam_c, G[:, :, :5, :])      # primer vector
     eta = np.linalg.norm(u, axis=-1)
     uhat = u / np.maximum(eta, 1e-300)[..., None]
-
-    if cfg.eclipse:
-        r_sc, _ = mee.mee_to_rv(p, f, g, h, k, L)
-        r_sun = env.sun_position_eci(cfg.jd0 + t / DAY_TO_SEC)[:, None, :]
-        illum = env.illumination(r_sc, r_sun)
-    else:
-        illum = np.ones_like(eta)
 
     if cfg.use_eta:
         e_min = eta.min(axis=1, keepdims=True)
@@ -129,18 +149,19 @@ def rhs(t, y, lam, eta_cut, sc, cfg, diag=False):
     else:
         delta = np.ones_like(eta)
 
-    throttle = illum * delta                                  # (B, nL)
     acc = (sc.thrust_N / m) * 1e-3                            # km/s^2, (B, 1)
-    D = (acc * throttle)[..., None] * uhat                    # (B, nL, 3)
-    rates = np.einsum("bnij,bnj->bni", G, D)                  # (B, nL, 7)
+    D = (acc * delta)[..., None] * uhat                       # (B, n, 3)
+    rates = np.einsum("bnij,bnj->bni", G, D)                  # (B, n, 7)
 
-    w = _weights(p, f, g, cL, sL)                             # (B, nL)
+    q = 1.0 + f * cq + g * sq
+    w = wq * (1.0 - f * f - g * g) ** 1.5 / (q * q)           # time-average weights
     avg = np.einsum("bn,bni->bi", w, rates)
-    duty = np.sum(w * throttle, axis=1)
+    duty = np.sum(w * delta, axis=1)
 
     raan_dot, lp_dot, ell_dot = j2_rates(p[:, 0], f[:, 0], g[:, 0], h[:, 0], k[:, 0])
+    wd = _weights(p, f, g, cL, sL)
     r = p / (1.0 + f * cL + g * sL)
-    dose = np.sum(w * env.dose_rate(r - R_EARTH, cfg.shield), axis=1)
+    dose = np.sum(wd * env.dose_rate(r - R_EARTH, cfg.shield), axis=1)
 
     out = np.empty_like(y)
     out[:, 0] = avg[:, 0]
@@ -152,8 +173,7 @@ def rhs(t, y, lam, eta_cut, sc, cfg, diag=False):
     out[:, 6] = -sc.mdot * duty
     out[:, 7] = dose
     if diag:
-        return out, {"duty": duty, "illum": np.sum(w * illum, axis=1),
-                     "throttle": throttle, "uhat": uhat}
+        return out, {"duty": duty, "illum": np.sum(w, axis=1), "Lq": Lq, "uhat": uhat}
     return out
 
 

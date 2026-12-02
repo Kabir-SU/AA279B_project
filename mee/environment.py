@@ -50,6 +50,36 @@ def illumination(r_sc, r_sun):
     return 0.5 * (1.0 + np.tanh(0.5 * x))                    # = 1/(1+exp(-x)), overflow-safe
 
 
+def sunlit_arc(p, f, g, h, k, sun_hat):
+    """Sunlit arc of a near-circular orbit in true longitude: (start, length).
+
+    Why not sample Shannon's Eq. 25 logistic: with c_s ~ 290/rad it is a step
+    at the resolution of a 120-point grid; the sampled duty jumps whenever an
+    edge crosses a node, which is not smooth in time or in the decision
+    variables and was measured to cause tens of degrees of mean-longitude
+    error over a LEO->MEO spiral. Grid-cell overlap weights fix the bias but
+    still kink at every node crossing. So the thrust integral is taken over
+    the sunlit arc itself (Gauss-Legendre in averaged.rhs), with edges from
+    the analytic cylindrical shadow: centre at the in-plane anti-Sun
+    longitude L_c, half-width phi, cos(phi) = sqrt(1 - (R/r)^2)/cos(beta),
+    r evaluated at L_c. The cylinder edge is the point-Sun (mid-penumbra)
+    edge, i.e. the Eq. 25 logistic midpoint with c_t = 0.
+
+    p..k : (B, 1);  sun_hat : (B, 3).  Returns start (B,), length (B,) [rad].
+    """
+    s2 = 1.0 + h * h + k * k
+    fh = np.concatenate([1 - k * k + h * h, 2 * h * k, -2 * k], axis=1) / s2
+    gh = np.concatenate([2 * h * k, 1 + k * k - h * h, 2 * h], axis=1) / s2
+    wh = np.concatenate([2 * k, -2 * h, 1 - h * h - k * k], axis=1) / s2
+    sin_b = np.sum(sun_hat * wh, axis=1)
+    cos_b = np.sqrt(np.maximum(1.0 - sin_b * sin_b, 1e-300))
+    L_c = np.arctan2(-np.sum(sun_hat * gh, axis=1), -np.sum(sun_hat * fh, axis=1))
+    r_c = p[:, 0] / (1.0 + f[:, 0] * np.cos(L_c) + g[:, 0] * np.sin(L_c))
+    c = np.sqrt(np.maximum(1.0 - (R_EARTH / r_c) ** 2, 0.0)) / cos_b
+    phi = np.arccos(np.minimum(c, 1.0))                     # 0 when no eclipse
+    return L_c + phi, 2.0 * np.pi - 2.0 * phi
+
+
 # ---- Badavi Fig. 11 digitization: (altitude km, rad(Si)/day) --------------
 _ALT = np.array([200, 400, 500, 600, 800, 1000, 1500, 2000, 3000, 4000, 5000,
                  7000, 10000, 13000, 16000, 20000, 25000, 30000, 36000, 45000,

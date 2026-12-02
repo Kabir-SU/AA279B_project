@@ -28,7 +28,7 @@ class Problem:
     sc: av.Spacecraft
     cfg: av.Config
     targets: dict                       # subset of p, f, g, h, k, ell, inc, raan
-    objective: str = "fuel"             # time | fuel | dose
+    objective: str = "fuel"             # time | fuel | dose | none
     t_end: float = None                 # T_ops [s]; None -> stop at arc end
     n_nodes: int = 6
     w_fixed: float = None               # [s]; None -> w is a decision variable
@@ -110,7 +110,9 @@ class Problem:
             return dt / DAY_TO_SEC / OBJ_SCALE["time"]
         if self.objective == "fuel":
             return (self.y0[6] - Y[:, 6]) / OBJ_SCALE["fuel"]
-        return Y[:, 7] / OBJ_SCALE["dose"]
+        if self.objective == "dose":
+            return Y[:, 7] / OBJ_SCALE["dose"]
+        return np.zeros(Z.shape[0])                       # "none": feasibility only
 
     def ineq_vals(self, Z, Y):
         w, dt, _, _ = self.unpack(Z)
@@ -170,16 +172,39 @@ class _Evaluator:
     def jin(self, z): return self._jac(z)[2]
 
 
-def solve(prob, z0, maxiter=200, ftol=1e-9, verbose=False):
+def solve(prob, z0, maxiter=200, ftol=1e-9, verbose=False, eta_box=0.1, round_iter=40):
+    """SLSQP. With effectivity coasting on, the eta cut-offs get a box trust
+    region of half-width eta_box, re-centred every round_iter iterations:
+    the k_eff logistic is nearly saturated at the start, and plain SLSQP
+    otherwise jumps them to their bounds and loses feasibility."""
     ev = _Evaluator(prob)
     cons = [{"type": "eq", "fun": ev.ceq, "jac": ev.jeq}]
     if ev.cin(z0).size:
         cons.append({"type": "ineq", "fun": ev.cin, "jac": ev.jin})
-    z0 = np.clip(z0, [b[0] for b in prob.bounds()], [b[1] for b in prob.bounds()])
-    res = minimize(ev.f, z0, jac=ev.g, method="SLSQP", bounds=prob.bounds(),
-                   constraints=cons, options={"maxiter": maxiter, "ftol": ftol, "disp": verbose})
-    return summarize(prob, res.x, success=bool(res.success), message=str(res.message),
-                     nit=int(res.nit), nfev=ev.nfev)
+    lo = np.array([b[0] for b in prob.bounds()])
+    hi = np.array([b[1] for b in prob.bounds()])
+    z = np.clip(z0, lo, hi)
+    n_eta = prob.n_nodes if prob.cfg.use_eta else 0
+    nit, res = 0, None
+    while nit < maxiter:
+        blo, bhi = lo.copy(), hi.copy()
+        if n_eta:
+            blo[-n_eta:] = np.maximum(lo[-n_eta:], z[-n_eta:] - eta_box)
+            bhi[-n_eta:] = np.minimum(hi[-n_eta:], z[-n_eta:] + eta_box)
+        it = min(maxiter - nit, round_iter if n_eta else maxiter)
+        res = minimize(ev.f, z, jac=ev.g, method="SLSQP", bounds=list(zip(blo, bhi)),
+                       constraints=cons, options={"maxiter": it, "ftol": ftol, "disp": verbose})
+        nit += int(res.nit)
+        moved = np.max(np.abs(res.x - z))
+        z = res.x
+        on_box = n_eta and np.any((np.abs(z[-n_eta:] - blo[-n_eta:]) < 1e-6) & (blo[-n_eta:] > lo[-n_eta:]) |
+                                  (np.abs(z[-n_eta:] - bhi[-n_eta:]) < 1e-6) & (bhi[-n_eta:] < hi[-n_eta:]))
+        if res.success and (eta_box == 0.0 or not on_box):
+            break
+        if not n_eta or (res.success is False and res.status not in (8, 9)) and moved < 1e-9:
+            break
+    return summarize(prob, z, success=bool(res.success), message=str(res.message),
+                     nit=nit, nfev=ev.nfev)
 
 
 def summarize(prob, z, **info):
@@ -226,3 +251,24 @@ def with_eta(prob, z, eta0=-0.05, **changes):
     new = replace(prob, cfg=replace(prob.cfg, use_eta=True), **changes)
     eta_new = eta[0] if prob.cfg.use_eta else np.full(prob.n_nodes, eta0)
     return new, new.pack(w[0], dt[0], lam[0], eta_new)
+
+
+def phase_polish(prob_ell, z, maxiter=100):
+    """Null the wrapped mean-longitude residual of a solution found without it.
+
+    Shifting departure by dw moves ell by ~(n_LEO - n_GPS) dw (85 rad/day) and
+    RAAN by only ~4.4 deg/day * dw, so a sub-hour shift fixes ell; a
+    feasibility-only SLSQP (eta frozen) then cleans up the small RAAN/p change.
+    """
+    p0 = replace(prob_ell, objective="none")
+    i_ell = len(p0.targets) - 1                          # "ell" is the last residual
+    assert list(p0.targets)[-1] == "ell"
+    z = z.copy()
+    for _ in range(6):
+        r = p0.residuals(p0.propagate(z[None, :]))[0, i_ell]
+        if abs(r) < 1e-8:
+            break
+        zp = z.copy(); zp[0] += 1e-3
+        dr = wrap_to_pi(p0.residuals(p0.propagate(zp[None, :]))[0, i_ell] - r) / 1e-3
+        z[0] = max(z[0] - r / dr, 0.0)
+    return solve(p0, z, maxiter=maxiter, eta_box=0.0)

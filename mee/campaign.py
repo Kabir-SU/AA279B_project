@@ -131,44 +131,69 @@ def initial_guess(prob, ref, w0):
     return prob.pack(w, dt, lam, None)
 
 
-def solve_slot(j, k, ref, t_ops, ref_end, plane_sols=None, branch=0):
-    """All solves for slot (j, k). For k>0 warm-start from the plane's k=0 sols."""
+def polish(prob5, raw, tgt):
+    """Phase-polished copy of a raw (ell-free) solution, cached under prob5's name."""
+    name = prob5.name.replace("_raw", "")
+    s = load(name)
+    if s is None:
+        t0 = time.time()
+        s = nlp.phase_polish(replace(prob5, targets=tgt, name=name), raw["z"])
+        s["wall_s"] = time.time() - t0
+        s["raw_fuel"], s["raw_dose"] = raw["fuel"], raw["dose"]
+        save(s)
+        log(describe(s) + f" {s['wall_s']:.0f}s (polish)")
+    return s
+
+
+def solve_slot(j, k, ref, t_ops, ref_end, plane_raw=None, branch=0):
+    """All solves for slot (j, k). For k>0 warm-start from the plane's k=0 raw sols.
+
+    Optimisation stages (fuel, dose, eps-sweep) target p, f, g, h, k only; the
+    wrapped mean-longitude constraint is restored afterwards by a phase polish
+    (sub-hour departure shift + feasibility solve). Returns the raw solutions.
+    """
     tgt = C.slot_targets(ref_end, j, k)
+    tgt5 = {key: v for key, v in tgt.items() if key != "ell"}
     tag = f"p{j}k{k}" + (f"b{branch}" if branch else "")
     meta = {"plane": j, "slot": k, "branch": branch, "t_ops": t_ops}
-    out = {}
+    dw = C.phase_offset_wait(k)
+    raw = {}
 
     feas = problem(tgt, t_ops, f"{tag}_feas", meta=meta)
-    if plane_sols is None:
+    if plane_raw is None:
         z0 = initial_guess(feas, ref, C.wait_guess(j, branch))
     else:
-        b = plane_sols["feas"]
-        z0 = feas.pack(b["w"] + C.phase_offset_wait(k), b["dt"], b["lam_nodes"], None)
-    out["feas"] = run(feas, z0)
+        b = plane_raw["feas"]
+        z0 = feas.pack(b["w"] + dw, b["dt"], b["lam_nodes"], None)
+    s_feas = run(feas, z0)
 
-    def warm(key, prob):
-        if plane_sols is not None:
-            b = plane_sols[key]
-            return prob.pack(b["w"] + C.phase_offset_wait(k), b["dt"], b["lam_nodes"], b["eta_nodes"])
-        return None
+    p5, z_fuel = nlp.with_eta(replace(feas, targets=tgt5), s_feas["z"],
+                              objective="fuel", name=f"{tag}_fuel_raw")
 
-    p_fuel, z_fuel = nlp.with_eta(feas, out["feas"]["z"], objective="fuel", name=f"{tag}_fuel")
-    out["fuel"] = run(p_fuel, warm("fuel", p_fuel) if plane_sols else z_fuel)
+    def z_warm(key, prob, default):
+        if plane_raw is None or key not in plane_raw:
+            return default
+        b = plane_raw[key]
+        return prob.pack(b["w"] + dw, b["dt"], b["lam_nodes"], b["eta_nodes"])
 
-    p_dose = replace(p_fuel, objective="dose", name=f"{tag}_dose")
-    out["dose"] = run(p_dose, warm("dose", p_dose) if plane_sols else out["fuel"]["z"])
+    raw["feas"] = s_feas
+    raw["fuel"] = run(p5, z_warm("fuel", p5, z_fuel))
+    polish(p5, raw["fuel"], tgt)
 
-    d_lo, d_hi = out["dose"]["dose"], out["fuel"]["dose"]
+    p_dose = replace(p5, objective="dose", name=f"{tag}_dose_raw")
+    raw["dose"] = run(p_dose, z_warm("dose", p_dose, raw["fuel"]["z"]))
+    polish(p_dose, raw["dose"], tgt)
+
+    d_lo, d_hi = raw["dose"]["dose"], raw["fuel"]["dose"]
     if d_hi - d_lo > 0.5:
-        z = out["dose"]["z"]
+        z = raw["dose"]["z"]
         for i, frac in enumerate(np.linspace(0.0, 1.0, N_EPS + 2)[1:-1]):
-            eps = d_lo + frac * (d_hi - d_lo)
-            p_eps = replace(p_fuel, dose_max=eps, name=f"{tag}_eps{i}")
             key = f"eps{i}"
-            z0 = warm(key, p_eps) if (plane_sols and key in plane_sols) else z
-            out[key] = run(p_eps, z0)
-            z = out[key]["z"]
-    return out
+            p_eps = replace(p5, dose_max=d_lo + frac * (d_hi - d_lo), name=f"{tag}_{key}_raw")
+            raw[key] = run(p_eps, z_warm(key, p_eps, z))
+            polish(p_eps, raw[key], tgt)
+            z = raw[key]["z"]
+    return raw
 
 
 def solve_plane(args):
@@ -181,7 +206,7 @@ def solve_plane(args):
             solve_slot(j, 0, ref, t_ops, ref_end, branch=1)
         if do_slots:
             for k in (1, 2, 3):
-                sols[k] = solve_slot(j, k, ref, t_ops, ref_end, plane_sols=sols[0])
+                sols[k] = solve_slot(j, k, ref, t_ops, ref_end, plane_raw=sols[0])
     except Exception as exc:                       # keep other planes running
         import traceback
         log(f"plane {j} FAILED: {exc!r}\n{traceback.format_exc()}")
