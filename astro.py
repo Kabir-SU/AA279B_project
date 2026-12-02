@@ -61,17 +61,6 @@ def relative_node(inc_a, raan_a, inc_b, raan_b):
     return line if norm < 1e-12 else line / norm
 
 
-def argument_of_latitude(direction, inc, raan):
-    """Argument of latitude of a direction within the plane (inc, raan) [rad].
-
-    Measured from the ascending node in the direction of motion. The direction
-    is assumed to lie in the plane; any out-of-plane part is ignored.
-    """
-    node = node_vector(raan)
-    ahead = np.cross(orbit_normal(inc, raan), node)
-    return wrap_to_2pi(np.arctan2(direction @ ahead, direction @ node))
-
-
 def secular_rates(a, e, inc):
     """First-order secular J2 rates (dRAAN/dt, d(arg peri)/dt, dM/dt) in rad/s.
 

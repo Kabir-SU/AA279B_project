@@ -20,6 +20,10 @@ From the repo root:
 # Enforced checks (fast).
 python -m pytest
 
+# Re-run every scenario and regenerate scenarios/plots/.
+# --fast skips anything over a minute; --only filters by name.
+python regenerate_plots.py
+
 # Verification suite: two-body closure, J2 nodal regression, drag decay,
 # Walker geometry, vectorization scaling.
 python -m example
@@ -136,6 +140,7 @@ Then: `python -m scenarios.my_scenario`.
 | `sun.py` | Low-precision Sun ephemeris (Vallado 4e Alg. 29) and cylindrical Earth-shadow test |
 | `plots.py` | `plot_trajectories_3d`, `plot_elements`, `plot_altitude`, `plot_ground_tracks`, `summary()` |
 | `example.py` | Printed verification demos (the enforced checks live in `tests/`) |
+| `regenerate_plots.py` | Re-runs every scenario to rebuild the figures under `scenarios/plots/` |
 | `tests/` | pytest suite: element conversions, propagator, transfers, phasing closure |
 | `scenarios/` | One script per scenario; outputs land in `scenarios/plots/` |
 

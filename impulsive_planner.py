@@ -39,7 +39,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from astro import secular_rates
-from constants import G0, J2, MU_EARTH, R_EARTH
+from constants import J2, MU_EARTH, R_EARTH
 from maneuver import best_transfer, propellant_for
 from scipy.optimize import minimize
 
@@ -397,8 +397,3 @@ def optimize_drift_orbit(
 def propellant(delta_v, m_i, I_sp):
     """Propellant [kg] for a total delta-v [km/s]; thin wrapper for parity."""
     return propellant_for(delta_v, m_i, I_sp)
-
-
-def rocket_equation_mass(delta_v, m_i, I_sp):
-    """Final mass [kg] after expending delta_v [km/s]."""
-    return m_i * np.exp(-delta_v * 1000.0 / (I_sp * G0))

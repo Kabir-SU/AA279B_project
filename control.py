@@ -176,7 +176,6 @@ def ruggiero_feedback(
     inc_target,
     e_target=0.0,
     *,
-    weights=None,
     eccentricity_limit=0.05,
     eccentricity_gain=20.0,
     tolerances=(10.0, 1e-3, 1e-3),
@@ -189,10 +188,6 @@ def ruggiero_feedback(
 ):
     """Blend Ruggiero's per-element optimal directions by time-to-go.
 
-    weights : per-element multipliers on top of the time-to-go weighting,
-        keyed "a", "e", "i". Time-to-go alone gives eccentricity under 1% of
-        the thrust direction, which is correct in the sense that e is cheap
-        to fix and wrong in the sense that it is the element that runs away.
     tolerances : (a [km], e, inclination [rad]) deadband. Inside it the
         thruster coasts.
     thrust : thruster force [N], used only to turn the blend into real
@@ -212,7 +207,6 @@ def ruggiero_feedback(
         harmless and dominates once it approaches the limit. This is the
         penalty idea of the Q-law applied to the simpler law.
     """
-    W = {"a": 1.0, "e": 1.0, "i": 1.0} | dict(weights or {})
     sun = (lambda t: FIXED_SUN) if sun_direction is None else sun_direction
 
     def command(t, state):
@@ -242,7 +236,7 @@ def ruggiero_feedback(
 
         blend = np.zeros(3)
         for key, err in errors.items():
-            weight = W[key] * gain[key] * err / rates[key]
+            weight = gain[key] * err / rates[key]
             blend += weight * directions[key]
         if not np.any(blend):
             return 0.0, tangent
