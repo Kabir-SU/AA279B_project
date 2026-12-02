@@ -134,8 +134,7 @@ def _max_rates(a, e, inc, p, accel, mu=MU_EARTH):
     }
 
 
-def _element_directions(e, nu, E, theta, switch_softness=0.0,
-                        node_reference=0.0):
+def _element_directions(e, nu, E, theta, switch_softness=0.0):
     """Unit thrust directions maximising each element's rate, in RCN.
 
     Ruggiero Table 1: `a` and `e` are purely in-plane, `i` purely
@@ -154,13 +153,12 @@ def _element_directions(e, nu, E, theta, switch_softness=0.0,
     """
     alpha_a = np.arctan2(e * np.sin(nu), 1.0 + e * np.cos(nu))
     alpha_e = np.arctan2(np.sin(nu), np.cos(nu) + np.cos(E))
-    # Measure the switch from `node_reference`, not from the inertial x
-    # axis. The reversal point *is* the line of nodes the plane change is
-    # built about, so this is what sets the RAAN the transfer arrives on --
-    # and it costs nothing, which launch timing does not: injection
-    # longitude only moves the final node with a gain of about 0.45,
-    # because the switch stays put while the spacecraft moves past it.
-    swing = np.cos(theta - node_reference)
+    # The reversal is taken on the orbit's own node, where normal thrust is
+    # most effective for inclination. Offsetting it does rotate the RAAN the
+    # transfer arrives on, but costs inclination authority -- 60 degrees of
+    # offset dropped the achieved inclination from 54.94 to 33.88. RAAN is
+    # bought with a separate phasing maneuver instead; see phasing.py.
+    swing = np.cos(theta)
     if switch_softness > 0.0:
         normal_sign = float(np.tanh(swing / switch_softness))
     else:
@@ -185,7 +183,6 @@ def ruggiero_feedback(
     thrust=1.0,
     taper=3600.0,
     switch_softness=0.0,
-    node_reference=0.0,
     eclipses=True,
     sun_direction=None,
     mu=MU_EARTH,
@@ -198,10 +195,6 @@ def ruggiero_feedback(
         to fix and wrong in the sense that it is the element that runs away.
     tolerances : (a [km], e, inclination [rad]) deadband. Inside it the
         thruster coasts.
-    node_reference : inertial angle the inclination switch reverses about
-        [rad]. This is the line of nodes the plane change is built around,
-        so it selects the RAAN the transfer arrives on, at no propellant
-        cost. Leaving it at zero pins every transfer to the same node.
     thrust : thruster force [N], used only to turn the blend into real
         seconds of time-to-go so `taper` means what it says. It does not
         scale the commanded direction.
@@ -235,9 +228,7 @@ def ruggiero_feedback(
         theta = arg_peri + nu
         rates = _max_rates(a, e, inc, p, accel, mu)
         errors = {"a": a_target - a, "e": e_target - e, "i": inc_target - inc}
-        directions = _element_directions(
-            e, nu, E, theta, switch_softness, node_reference
-        )
+        directions = _element_directions(e, nu, E, theta, switch_softness)
 
         gain = {"a": 1.0, "i": 1.0}
         gain["e"] = 1.0 + eccentricity_gain * (e / eccentricity_limit) ** 2
