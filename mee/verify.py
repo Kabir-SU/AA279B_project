@@ -241,9 +241,13 @@ def g7_jax():
         return max(np.max(np.abs(J[i] - J_ad[i])) / np.max(np.abs(J_ad[i]))
                    for i in range(J_ad.shape[0]) if np.max(np.abs(J_ad[i])) > 0)
     w_c, w_f = worst(J_c), worst(J_fw)
-    report("G7 JAX evaluator vs numpy (values, exact Jacobian vs central FD)", dv < 1e-9 and w_c < 1e-4,
+    # no wait from an exactly circular orbit: e = 0 must not give NaN gradients
+    z0 = z.copy(); z0[0] = 0.0
+    finite = all(np.all(np.isfinite(J)) for J in (ad.g(z0), ad.jeq(z0), ad.jin(z0)))
+    report("G7 JAX evaluator vs numpy (values, exact Jacobian vs central FD)",
+           dv < 1e-9 and w_c < 1e-4 and finite,
            f"max value diff {dv:.1e}, worst row rel err vs central FD (h=1e-7) {w_c:.1e} "
-           f"(production forward FD: {w_f:.1e})")
+           f"(production forward FD: {w_f:.1e}); finite Jacobian at w=0: {finite}")
 
 
 if __name__ == "__main__":

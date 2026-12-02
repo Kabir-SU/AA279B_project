@@ -114,7 +114,7 @@ class Model:
     # -- pieces ------------------------------------------------------------
     def guard(self, y):
         p = jnp.maximum(y[0], 2000.0)
-        e = jnp.sqrt(y[1] ** 2 + y[2] ** 2)
+        e = _ecc(y[1], y[2])
         s = jnp.where(e > 0.9, 0.9 / jnp.maximum(e, 1e-300), 1.0)
         return p, y[1] * s, y[2] * s, y[3], y[4]
 
@@ -231,7 +231,7 @@ class Model:
             k3 = F(sf + 0.5, y_ + 0.5 * h * k2)
             k4 = F(sf + 1.0, y_ + h * k3)
             y_ = y_ + h / 6.0 * (k1 + 2 * k2 + 2 * k3 + k4)
-            rp = y_[0] / (1.0 + jnp.sqrt(y_[1] ** 2 + y_[2] ** 2))
+            rp = y_[0] / (1.0 + _ecc(y_[1], y_[2]))
             viol = viol + h / DAY_TO_SEC * jnp.maximum(0.0, (r_floor - rp) / 100.0) ** 2
             return y_, viol
 
@@ -241,6 +241,11 @@ class Model:
 
 
 # --------------------------------------------------------------------------
+def _ecc(f, g):
+    """|e| with a finite gradient at e = 0 (exactly circular start orbit)."""
+    return jnp.sqrt(f * f + g * g + 1e-30)
+
+
 def _wrap(x):
     return jnp.mod(x + jnp.pi, 2.0 * jnp.pi) - jnp.pi
 
