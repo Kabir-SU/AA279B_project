@@ -18,6 +18,8 @@ The central research opportunity is **jointly controlling differential nodal dri
 | [Leomanni et al. (2021), direct approach](../papers/leomanni-direct-approach.pdf), §§II–V | Regularized ideal-element dynamics; Lyapunov initial guess; direct collocation with eclipse constraints and time/fuel tradeoff | Strong reference for refining deployment transfers with mass dynamics and explicit endpoint constraints | More implementation work than feedback guidance. Demonstrations use GPOPS-II. Equation (27) permits fixed terminal longitude and time, but constellation slots must be propagated to that time rather than treated as static targets. |
 | [Tracy and Manchester (2021), KS transformation](../papers/ks_low_thrust.pdf), trajectory optimization and numerical experiments | Regularized dynamics with favorable linearization; ALTRO optimization; demonstrated GTO–GEO convergence from zero-thrust initial controls | Alternative state representation to benchmark if long, eccentric transfers make refinement expensive | Demonstrations use a quadratic control/orbit-error objective, not the full deployment fuel objective. Add mass, physical-time endpoint constraints, slot targeting, and mission constraints. Reported convergence is scenario-specific. |
 | [Kim (2005), dissertation](../papers/kim-low-thrust-optimization.pdf), abstract and symmetry/homotopy development | Cascaded global/local solution strategy, continuation, and symmetry reuse across related optimal-control problems | Reuse solved transfers across nearby slots, inclinations, epochs, thrust levels, and deployment deadlines | Earth J2 preserves axial rotational symmetry, but Sun-dependent eclipse conditions break arbitrary RAAN reuse at a fixed epoch. Reused solutions need validation and often refinement. |
+| [Kluever, Edelbaum's method with Earth-shadow eclipses](../papers/kluever-edelbaum-method.pdf); and "Low-Thrust Trajectory Optimization Using Orbital Averaging and Control Parameterization", in Conway (ed.), *Spacecraft Trajectory Optimization*, Ch. 5 | Edelbaum powered arcs with eclipse-reduced duty cycle; orbital averaging with costate/control parameterization; the quasi-circular steering laws (Eqs. 5.24, 5.30) | The basis of `avg.py` and `optimize.py`, and cited by `planner.algorithm_1` for its powered arcs. Its Case A is the one published low-thrust result this repo reproduces (`leo_to_geo_case_a`, 204.6 d / 0.8335 against 199.0 d / 0.8392) | Quasi-circular steering does not control eccentricity — Kluever himself notes the Edelbaum solution "does not accurately predict the eccentricity history", which is exactly what the ECI validation shows (e = 0.056 against a planned 0.0001). Scalar `e` is also singular at zero, where circular-to-circular transfers live. |
+| [Sumanth R M, eclipse time for LEO small satellites](../papers/sumanth-eclipse.pdf), Eqs. (5), (7), (10)–(13) | Closed-form orbit-averaged sunlit fraction for a circular orbit under a cylindrical shadow | `planner.make_w_ecl`, which supplies the duty-cycle factor to the Edelbaum arcs in `algorithm_1`; the same cylindrical assumption appears in `sun.in_earth_shadow` | Averages availability over a revolution: it does not locate instantaneous eclipse entry/exit and does not model penumbra. Orbit-averaging a duty cycle is what biases the closed-form trapezoid in `phasing.py`. |
 | [Morante et al. (2021), survey](../papers/morante-survew-on-low-thrust.pdf), §§2–7, 9 | Framework covering continuous/discrete decisions, direct/indirect methods, feedback, averaging, and hybrid optimal control | Justify separating constellation architecture from continuous trajectory optimization; guide later method comparisons | Background and taxonomy, not a ready deployment algorithm. |
 
 ## Why drift orbits connect these papers
@@ -100,7 +102,7 @@ Compare sequential acquisition/phasing, a coupled drift plan, and a collocation-
 
 Reading priority: Apa for architecture and assumptions; Ruggiero for the first controller; Varga for nonsingular feedback; Leomanni for refinement; Kim for solution reuse; KS as a representation benchmark; the survey throughout for context.
 
-Source scope: the seven supplied PDFs were reviewed through extracted text, with emphasis on formulations and assumptions. One page of the Apa PDF did not extract; its principal assumptions, formulation, and conclusions were readable. Selected primary online copies were also checked: [Apa publisher version](https://link.springer.com/article/10.1007/s40295-026-00580-4), [Leomanni author copy](https://www.giannibi.net/research/papers/jsr21.pdf), [KS author copy](https://rexlab.ri.cmu.edu/papers/ks_low_thrust.pdf), and [KS accompanying implementation](https://github.com/RoboticExplorationLab/KSLowThrust).
+Source scope: the original seven PDFs were reviewed through extracted text (the Kluever and Sumanth rows above were added later, from the citations already carried in `planner.py`, `avg.py` and `leo_to_geo_case_a.py` rather than from a fresh read), with emphasis on formulations and assumptions. One page of the Apa PDF did not extract; its principal assumptions, formulation, and conclusions were readable. Selected primary online copies were also checked: [Apa publisher version](https://link.springer.com/article/10.1007/s40295-026-00580-4), [Leomanni author copy](https://www.giannibi.net/research/papers/jsr21.pdf), [KS author copy](https://rexlab.ri.cmu.edu/papers/ks_low_thrust.pdf), and [KS accompanying implementation](https://github.com/RoboticExplorationLab/KSLowThrust).
 
 ---
 
@@ -131,22 +133,33 @@ Merged from the `kabir` branch: `phasing.py` buys RAAN by a differential-J2
 trapezoid in semimajor axis, `phasing_ms.py` solves the same per satellite
 against the real sim (`raan_phasing --ms`).
 
-| ΔΩ | closed form | `--ms` |
-|---|---|---|
-| 60° | 0.386° | 0.060° |
-| 180° | 1.619° | 0.015° |
-| 300° | **3.444°** | **0.119°** |
+| ΔΩ | closed form, was | closed form, now | `--ms` |
+|---|---|---|---|
+| 60° | 0.386° | **0.249°** | 0.060° |
+| 180° | 1.619° | **0.788°** | 0.015° |
+| 300° | **3.444°** | **1.374°** | **0.119°** |
 
-7b. **Make `plan_trapezoid` mass-aware — the cheap two-thirds.** Run with
-   `--constant-accel`, which reproduces the originating branch's massless
-   propagator, the worst-case error is 1.264°; with real mass depletion it
-   is 3.444°. So of that error **1.264° is Jensen's inequality on the convex
-   Ω̇(a) and 2.18° is a planner/propagator inconsistency this repo
-   introduced** by depleting mass while `plan_trapezoid` still assumes a
-   constant `a_T`. Jensen needs the real sim (`phasing_ms`, ~40 min);
-   the mass term does not — integrating `m(t) = m_0 − ṁt` through the
-   existing closed form removes the larger share in seconds, and would let
-   the default scenario record good numbers.
+7b. ~~**Make `plan_trapezoid` mass-aware — the cheap two-thirds.**~~ **Done.**
+   The error split was measured with `--constant-accel`, which then
+   reproduced the originating branch's massless propagator: worst case
+   1.264° there against 3.444° with real mass depletion. So **1.264° was
+   Jensen's inequality on the convex Ω̇(a) and 2.18° was a
+   planner/propagator inconsistency this repo introduced** by depleting
+   mass while `plan_trapezoid` assumed a constant `a_T`.
+
+   `plan_trapezoid` now carries m(t) = m_0 − ṁt. For tangential thrust with
+   u = a^(−1/2), du/dt = −F/(√μ·m) integrates to u₀ − u_f =
+   (v_ex/√μ)·ln(m₀/m_f) — the rocket equation, since Δ(a^(−1/2)) = Δv/√μ —
+   so a leg takes T = (m_start − m_end)/(duty·ṁ) and the second leg, starting
+   lighter, is genuinely quicker. The Ω̇ integral is 32-point Gauss-Legendre
+   in u rather than the old quartic, costing microseconds. Worst case
+   **3.444° → 1.374°**, which lands on the Jensen-only reference: 95% of the
+   predicted 2.18° recovered, and the residual is the Jensen bias alone.
+
+   Note `--constant-accel` no longer reproduces the originating branch, since
+   that needed a constant-mass planner too. It is now inconsistent the other
+   way and its errors change sign; they are smaller only because the
+   mismatch cancels part of the Jensen bias.
 7c. Extend the same trapezoid to slot phase through its mean-motion term;
    that is item 7's missing layer, and the mechanism is already written.
 

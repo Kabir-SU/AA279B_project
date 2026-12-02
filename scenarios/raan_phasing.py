@@ -251,8 +251,10 @@ def main():
     parser.add_argument(
         "--constant-accel", action="store_true",
         help="Hold acceleration at plan.a_T by throttling down as mass falls, "
-             "reproducing the originating branch, whose propagator did not "
-             "deplete mass. Default lets acceleration rise as propellant burns.",
+             "isolating the sim's mass model. The planner is mass-aware "
+             "either way, so this pairing is inconsistent and its smaller "
+             "errors are cancellation, not accuracy. Default lets "
+             "acceleration rise as propellant burns.",
     )
     parser.add_argument(
         "--ms", action="store_true",

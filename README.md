@@ -169,7 +169,7 @@ Then: `python -m scenarios.my_scenario`.
 | Impulsive deployment | Working, propagator-validated on all six planes |
 | Impulsive deployment with noise | Not started |
 | Low-thrust orbit change | **a, e, i work**: `ruggiero` closes to 20198 km, e = 1e-4, i = 54.94 deg by day 60. Open-loop still ends at e = 0.15 |
-| Low-thrust RAAN | Separate maneuver (`phasing.py`), not the controller. Closed form 3.4 deg worst, `--ms` 0.12 deg |
+| Low-thrust RAAN | Separate maneuver (`phasing.py`), not the controller. Closed form 1.4 deg worst, `--ms` 0.12 deg |
 | Low-thrust slot phase | **Not controlled**: runs finish 162 deg out |
 | Averaged planning | `avg.py` reproduces Kluever Case A to 2.8% on time, 0.7% on mass ratio |
 | Low-thrust orbit change with noise | Not started |

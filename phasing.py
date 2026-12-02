@@ -113,29 +113,109 @@ def plan_trapezoid(parking, target_delta_raan, t_total, thrust_params, mass_0,
     a_0, e_0, i_0 = parking
     power, eta, isp = thrust_params
 
-    # Thrust acceleration [km/s²] (same convention as avg.py).
+    # Thrust acceleration [km/s²] at the *initial* mass. Kept because the
+    # TrapezoidPlan reports it and `phasing_thruster` sizes from it; the
+    # burn integrals below no longer assume it is constant.
     a_T = 2.0 * eta * power / (mass_0 * G0 * isp) * 1e-3
+
+    # Mass-aware constants. Thrust and mass flow are fixed by the hardware;
+    # acceleration is not, because the vehicle gets lighter as it burns.
+    thrust_km = 2.0 * eta * power / (G0 * isp) * 1e-3   # [kg·km/s²]
+    v_ex = G0 * isp * 1e-3                              # [km/s]
+    m_dot = thrust_km / v_ex                            # [kg/s]
 
     sqrt_mu = np.sqrt(MU_EARTH)
     u_0 = 1.0 / np.sqrt(a_0)
     omega_dot_0 = j2_omega_dot(a_0, e_0, i_0)
     inv_a0_72 = a_0 ** -3.5
-    inv_a0_4 = a_0 ** -4.0
     coef = omega_dot_0 * a_0 ** 3.5       # Ω̇₀·a₀^(7/2)
+    # Fixed Gauss-Legendre nodes for the per-leg Ω̇ integral. The integrand
+    # u⁷·m(u) is smooth and monotone, so a modest order is exact to roundoff
+    # and costs microseconds.
+    _gl_x, _gl_w = np.polynomial.legendre.leggauss(32)
 
-    def t_burn_leg(a_f, a_T_leg, s):
+    def leg(a_f, duty, m_start):
+        """One burn leg a₀ ↔ a_f at duty cycle `duty`, starting at `m_start`.
+
+        With tangential thrust on a near-circular orbit and u = a^(−1/2),
+        du/dt = −a_T/√μ. Holding a_T constant — what the original closed
+        form does — makes u linear in t and the Ω̇ integral a polynomial.
+        It also makes both legs take the same time, which is wrong: the
+        lowering leg runs on a lighter vehicle and is quicker.
+
+        Carrying m(t) = m_start − duty·ṁ·t instead gives
+        u₀ − u_f = (v_ex/√μ)·ln(m_start/m_end), i.e. the rocket equation,
+        since Δ(a^(−1/2)) = Δv/√μ. Hence
+
+            Δv    = |u_start − u_f|·√μ
+            m_end = m_start·exp(−Δv/v_ex)
+            T     = (m_start − m_end)/(duty·ṁ)
+
+        Returns (T_leg, m_end, ∫a^(−7/2)dt over the leg).
+        """
         u_f = 1.0 / np.sqrt(a_f)
-        return s * (u_0 - u_f) * sqrt_mu / a_T_leg
+        delta_v = abs(u_0 - u_f) * sqrt_mu
+        m_end = m_start * np.exp(-delta_v / v_ex)
+        t_leg = (m_start - m_end) / (duty * m_dot)
 
-    def delta_omega_asymm(a_f, a_T_up_k, a_T_dn_k, s):
-        T_up = t_burn_leg(a_f, a_T_up_k, s)
-        T_dn = t_burn_leg(a_f, a_T_dn_k, s)
-        T_c = t_total - T_up - T_dn
-        diff_4 = inv_a0_4 - a_f ** -4.0
-        I_up = s * sqrt_mu / (8.0 * a_T_up_k) * diff_4 - T_up * inv_a0_72
-        I_dn = s * sqrt_mu / (8.0 * a_T_dn_k) * diff_4 - T_dn * inv_a0_72
-        I_coast = T_c * (a_f ** -3.5 - inv_a0_72)
-        return coef * (I_up + I_dn + I_coast)
+        # ∫u⁷dt = √μ/(duty·F)·∫u⁷·m(u)du, with m(u) following the same
+        # exponential in |u − u_start| that the rocket equation gives.
+        lo, hi = min(u_0, u_f), max(u_0, u_f)
+        u = 0.5 * (hi - lo) * _gl_x + 0.5 * (hi + lo)
+        m_u = m_start * np.exp(-np.abs(u - u_0) * sqrt_mu / v_ex)
+        integral = 0.5 * (hi - lo) * np.dot(_gl_w, u ** 7 * m_u)
+        return t_leg, m_end, sqrt_mu / (duty * thrust_km) * integral
+
+    def delta_omega_asymm(a_f, duty_up, duty_dn, s):
+        """ΔΩ relative to a satellite that stays at a₀ for `t_total`.
+
+        Legs run in flight order, because the second one starts at whatever
+        mass the first one left: raise→coast→lower for s>0, the reverse for
+        s<0. The original form evaluated both legs at mass_0 and so could
+        not produce the asymmetry.
+        """
+        first_duty, second_duty = (duty_up, duty_dn) if s > 0 else (duty_dn, duty_up)
+        t_first, m_1, int_first = leg(a_f, first_duty, mass_0)
+        t_second, _, int_second = leg(a_f, second_duty, m_1)
+        t_c = t_total - t_first - t_second
+        i_burns = (int_first + int_second) - (t_first + t_second) * inv_a0_72
+        i_coast = t_c * (a_f ** -3.5 - inv_a0_72)
+        return coef * (i_burns + i_coast)
+
+    def t_burn_legs(a_f, duty_up, duty_dn, s):
+        """(T_up, T_dn) in flight order-aware form, for the caller."""
+        first_duty, second_duty = (duty_up, duty_dn) if s > 0 else (duty_dn, duty_up)
+        t_first, m_1, _ = leg(a_f, first_duty, mass_0)
+        t_second, _, _ = leg(a_f, second_duty, m_1)
+        return (t_first, t_second) if s > 0 else (t_second, t_first)
+
+    def total_burn(a_f, duty_up, duty_dn, s):
+        first, second = (duty_up, duty_dn) if s > 0 else (duty_dn, duty_up)
+        t_1, m_1, _ = leg(a_f, first, mass_0)
+        t_2, _, _ = leg(a_f, second, m_1)
+        return t_1 + t_2
+
+    def a_f_limit(duty_up, duty_dn, s):
+        """Furthest a_f whose two burns still fit inside t_total.
+
+        The original bracket inverted T = Δv/a_T for a constant a_T. With
+        mass in the loop there is no such inverse, so bisect instead: burn
+        time rises monotonically with |a_f − a₀|. If even the physical
+        extreme fits, that extreme is the bracket.
+        """
+        lo, hi = (a_0 * (1.0 + 1e-6), 20.0 * a_0) if s > 0 else (
+            R_EARTH + 150.0, a_0 * (1.0 - 1e-6))
+        far = hi if s > 0 else lo
+        if total_burn(far, duty_up, duty_dn, s) <= t_total:
+            return far
+        for _ in range(80):
+            mid = 0.5 * (lo + hi)
+            inner = total_burn(mid, duty_up, duty_dn, s) <= t_total
+            if s > 0:
+                lo, hi = (mid, hi) if inner else (lo, mid)
+            else:
+                lo, hi = (lo, mid) if inner else (mid, hi)
+        return 0.5 * (lo + hi)
 
     def f_sun_leg_mean(t_start, t_end, dO, n=10):
         ts = np.linspace(t_start, t_end, n)
@@ -159,8 +239,6 @@ def plan_trapezoid(parking, target_delta_raan, t_total, thrust_params, mass_0,
         if dO == 0.0:
             continue
         s = float(np.sign(dO))
-        a_T_up_k = a_T
-        a_T_dn_k = a_T
         T_up_k = 0.25 * t_total                          # bootstrap
         T_dn_k = 0.25 * t_total
 
@@ -177,25 +255,15 @@ def plan_trapezoid(parking, target_delta_raan, t_total, thrust_params, mass_0,
                     t_up_start, t_up_end = t_total - T_up_k, t_total
                 f_sun_up[k] = f_sun_leg_mean(t_up_start, t_up_end, dO)
                 f_sun_dn[k] = f_sun_leg_mean(t_dn_start, t_dn_end, dO)
-                a_T_up_k = f_sun_up[k] * a_T
-                a_T_dn_k = f_sun_dn[k] * a_T
 
-            # Feasibility: a_f bracket for root-find. At T_c = 0,
-            # (u_0 - u_f)·√μ·(1/a_T_up + 1/a_T_dn) = t_total  (s=+1)
-            du_max = t_total / (sqrt_mu * (1.0 / a_T_up_k + 1.0 / a_T_dn_k))
+            limit = a_f_limit(f_sun_up[k], f_sun_dn[k], s)
             if s > 0:
-                u_f_lim = u_0 - du_max + 1e-10
-                if u_f_lim <= 0.0:
-                    u_f_lim = 1e-10
-                a_f_lo = a_0 * (1.0 + 1e-6)
-                a_f_hi = 1.0 / (u_f_lim * u_f_lim)
+                a_f_lo, a_f_hi = a_0 * (1.0 + 1e-6), limit
             else:
-                u_f_lim = u_0 + du_max - 1e-10
-                a_f_lo = 1.0 / (u_f_lim * u_f_lim)
-                a_f_hi = a_0 * (1.0 - 1e-6)
+                a_f_lo, a_f_hi = limit, a_0 * (1.0 - 1e-6)
 
             reach = delta_omega_asymm(a_f_hi if s > 0 else a_f_lo,
-                                      a_T_up_k, a_T_dn_k, s)
+                                      f_sun_up[k], f_sun_dn[k], s)
             if abs(reach) < abs(dO):
                 raise ValueError(
                     f"Infeasible: sat {k} target ΔΩ = {np.rad2deg(dO):+.2f}° "
@@ -206,13 +274,13 @@ def plan_trapezoid(parking, target_delta_raan, t_total, thrust_params, mass_0,
             a_f_new = brentq(
                 # Bind the loop variables: brentq consumes this immediately,
                 # so late binding is harmless, but explicit is checkable.
-                lambda a_f, up=a_T_up_k, dn=a_T_dn_k, sg=s, tgt=dO: (
+                lambda a_f, up=f_sun_up[k], dn=f_sun_dn[k], sg=s, tgt=dO: (
                     delta_omega_asymm(a_f, up, dn, sg) - tgt
                 ),
                 a_f_lo, a_f_hi,
             )
-            T_up_new = t_burn_leg(a_f_new, a_T_up_k, s)
-            T_dn_new = t_burn_leg(a_f_new, a_T_dn_k, s)
+            T_up_new, T_dn_new = t_burn_legs(a_f_new, f_sun_up[k],
+                                             f_sun_dn[k], s)
             if (abs(T_up_new - T_up_k) < 100.0 and
                     abs(T_dn_new - T_dn_k) < 100.0):
                 T_up_k, T_dn_k = T_up_new, T_dn_new
@@ -256,12 +324,20 @@ def make_phasing_commands(plan: TrapezoidPlan, eclipse=False, departure_date=Non
     The raise leg thrusts +v_hat, the lower leg -v_hat.
 
     constant_accel : hold acceleration at `plan.a_T` by throttling down as
-        mass falls, reproducing the originating branch, whose propagator did
-        not deplete mass at all. Requires `mass_0` and a thruster sized
+        mass falls. Requires `mass_0` and a thruster sized
         `plan.a_T * mass_0 * 1000` newtons, so the throttle starts at 1.0 and
         falls as m/m_0. The default (False) runs full throttle and lets
         acceleration rise as propellant burns, which is what actually
         happens over a maneuver this long.
+
+        This no longer reproduces the originating branch. That needed a
+        constant-mass *planner* as well, and `plan_trapezoid` is now
+        mass-aware, so the pairing is inconsistent in the opposite
+        direction: the plan expects an acceleration that rises and the sim
+        holds it fixed. The resulting RAAN errors change sign and happen to
+        be smaller than the consistent pairing's, because that mismatch
+        partially cancels the planner's Jensen bias. It is cancellation,
+        not accuracy -- do not read it as the better configuration.
     """
     t_up, t_dn, t_c = plan.t_burn_up, plan.t_burn_dn, plan.t_coast
     t_total = plan.t_total
