@@ -211,9 +211,44 @@ against the real sim (`raan_phasing --ms`).
 
 ### 4. The comparison — the deliverable
 
-13. Lay the impulsive payload-versus-deadline front (findings §6.6) over the low-thrust branch once it reaches its target orbit.
-14. Give the low-thrust side an inert-mass model too: `Isp` = 3000 s does not mean free payload, because the power system and PPU are heavy.
-15. Hold delivered payload fixed between the branches, not wet mass, or the comparison repeats the error findings §3 just corrected.
+13-15. ~~Lay the impulsive front over the low-thrust branch; give the
+   low-thrust side an inert-mass model; hold delivered payload fixed.~~
+   **Done** — `scenarios/branch_comparison.py`, on
+   `maneuver.ElectricStage`.
+
+   Wet mass per satellite for the same delivered payload:
+
+   | deadline | impulsive Δv | impulsive wet | electric wet | |
+   |---|---|---|---|---|
+   | 20 d | 6.352 km/s | 14297 kg | **infeasible** | |
+   | 40 d | 4.755 | 3172 | **infeasible** | |
+   | 60 d | 4.035 | 2110 | 4890 | impulsive |
+   | 90 d | 4.014 | 2087 | **1356** | electric |
+   | 240 d | 4.004 | 2076 | **713** | electric, 2.91x |
+
+   The two branches buy a deadline in different currencies. A chemical
+   stage pays in Δv — the transfer leaves off the relative node and pays
+   the full plane change — so its front rises steeply at the tight end,
+   to 14.3 t per satellite at 20 days. An electric stage's Δv barely
+   moves, because the Edelbaum cost follows the orbit change and not the
+   clock; it pays in thrust, hence power, hence power-chain mass. Below
+   about 40 days that cost exceeds the whole vehicle and **no size
+   closes** — a floor the impulsive branch has no analogue for, since a
+   chemical stage merely gets expensive.
+
+   Both branches size linearly in delivered payload: a deadline fixes
+   thrust per kilogram, so the power chain scales with the vehicle rather
+   than sitting on it as flat overhead. The ~73 day crossover and the
+   2.91x ratio are therefore the same for a 100 kg payload and a 1630 kg
+   one. What moves them is `ELECTRIC_SPECIFIC_MASS`: every electric number
+   scales directly with that 20 kg/kW assumption, which — like
+   `INERT_FRACTION` in item 18 — has no source in `papers/` and needs one.
+
+   This also prices `gps_deployment`'s own vehicle. At a fixed 1 N and
+   500 kg its transfer runs about 42 days, inside the infeasible band, and
+   counting the 453 kg power chain leaves it ~92 kg short of closing. The
+   repo's low-thrust configuration sits in the regime where electric
+   loses.
 
 ### 5. Noise — not started
 

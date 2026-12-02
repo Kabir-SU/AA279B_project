@@ -173,7 +173,7 @@ Then: `python -m scenarios.my_scenario`.
 | Low-thrust slot phase | Closed by a second drift stage (`--phase-days`): 162 deg -> **0.28 deg** in 40 d for 0.18 kg |
 | Averaged planning | `avg.py` reproduces Kluever Case A to 2.8% on time, 0.7% on mass ratio |
 | Low-thrust orbit change with noise | Not started |
-| Comparison | Unblocked for a, e, i; still needs slot phasing |
+| Comparison | **Done**: `scenarios/branch_comparison.py`. Electric crosses over at ~73 d and is 2.9x lighter at 240 d; below ~40 d it cannot close at any vehicle size |
 
 Next steps are one line each in
 [docs/low_thrust_constellation_research.md § Next branch](docs/low_thrust_constellation_research.md#next-branch-work-items).

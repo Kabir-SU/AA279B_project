@@ -113,6 +113,8 @@ RUNS: list[Run] = [
     # --- text only, no figures, but they should still run clean ---
     Run("impulsive_pareto", _module("impulsive_pareto"), 7.1,
         tags={"slow", "noplots"}),
+    Run("branch_comparison", _module("branch_comparison"), 4.9,
+        tags={"noplots"}),
     Run("apa_reproduction", _module("apa_reproduction", "--no-polish"), 79.1,
         tags={"slow", "noplots"}),
 ]
