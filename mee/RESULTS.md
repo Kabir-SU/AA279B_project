@@ -1,6 +1,91 @@
 # MEE-averaged deployment of a GPS-like Walker 24/6/1: fuel vs radiation
 
-Overnight run, 2026-12-01/02, branch `mee-averaging` (local only, not pushed).
+Overnight run, 2026-12-01/02, branch `mee-averaging` (local only, not pushed). The drag update below (2026-12-02 afternoon, tag `drag`) is the current result. Everything after it describes the overnight no-drag run (tag `base`), kept as the baseline.
+
+## Update: drag, 200 km perigee floor, exact gradients (tag `drag`)
+
+### What changed
+
+- **Drag** ([averaged.py](averaged.py) `drag_rates`):
+  - Uses the project's piecewise-exponential atmosphere (`dynamics.density`, Vallado Table 8-4), co-rotating with the Earth.
+  - Exact relative velocity in RTN, averaged through the Gauss matrix over the full orbit.
+  - Cd·A = 2.2 × 30 m², the mean projected area of 20 kW sun-tracking arrays. That gives ~0.6 N of drag at 200 km against 0.80 N of thrust. Set it with `--cd-area`; 0 reproduces `base`.
+- **LEO wait:** now a 40-step RK4 integration (J2 + drag), because drag breaks the closed-form coast. The parking orbit loses ~0.17 km/day at 500 km. That alone moves a slot by ~40° of phase over a typical wait.
+- **Perigee floor:** lowered from 450 km to **200 km**, where the Badavi dose table ends. Drag now prices low altitude, so the floor is only active for the plane 3 min-dose path (197 km).
+- **Exact NLP Jacobians from a JAX port** ([jx.py](jx.py)): jitted, reverse mode, one XLA thread per worker. `--numpy-fd` keeps the old forward-difference path.
+  - Solves run 6–8× faster, and the full campaign took **~41 min instead of ~4.5 h**.
+  - The old forward-difference step was ~1.5 % off on costate columns where the k_eff = 100 coasting logistic bends.
+- **New gates:**
+  - G6: averaged drag decay vs the ECI propagator at 400 km, 250 km and an eccentric 300 km perigee agrees to < 0.1 %, with phase error ≤ 0.02°.
+  - G7: JAX values vs numpy agree to 4e-11. The Jacobian vs central differences agrees to 1e-6, and it is finite at w = 0.
+  - All of G1–G7 pass.
+
+### Headline numbers (T_ops = 174 d, all 24/24 converged, mean per satellite)
+
+| case | no drag (`base`) | **with drag (`drag`)** |
+|---|---|---|
+| min-fuel | 130.2 kg / 1047 rad | **130.2 kg / 1064 rad** |
+| knee: lowest dose within +2 kg of min-fuel | 130.8 kg / 935 rad | **130.6 kg / 942 rad** |
+| min-dose | 208.9 kg / 786 rad | **233.6 kg / 788 rad** |
+| full thrust, no coasting | 134.4 kg / 959 rad | **134.7 kg / 957 rad** |
+| constellation propellant, min-fuel / min-dose | 3124 / 5013 kg | **3124 / 5607 kg** |
+
+**What the numbers mean:**
+- **Min-fuel and the knee are unchanged.** Drag at a 500 km parking orbit is nearly free on these timescales. Dose can still be cut ~11 % for about +0.4 kg per satellite.
+- **Min-dose reaches the same dose (~790 rad) but costs ~25 kg more** per satellite, +12 %. The end of the trade-off curve is where the satellite works hardest at low altitude, so that is where drag bites.
+
+Per slot (slot 0 of each plane; full table in `plots/drag/tables.md`):
+
+| plane | min-fuel | knee | min-dose (min perigee) |
+|---|---|---|---|
+| P0 | 130.4 kg / 982 rad | 130.4 / 982 | 210.5 / 843 (441 km) |
+| P1 | 130.5 / 1002 | 130.3 / 941 | 222.5 / 764 (492 km) |
+| P2 | 130.6 / 1030 | 130.7 / 906 | 212.4 / 779 (404 km) |
+| P3 | 130.2 / 1050 | 131.4 / 861 | 292.7 / 727 (**197 km**) |
+| P4 | 130.4 / 1105 | 130.3 / 1039 | 291.5 / 782 (499 km) |
+| P5 | 130.7 / 939 | 130.8 / 882 | 201.1 / 826 (500 km) |
+
+P0's own curve is the shallowest: it needs no wait, so it has no time to spare. Its alternate branch (one extra RAAN cycle) reaches 750 rad at 203 kg and 806 rad at only 131.4 kg (`pareto.png`).
+
+### How min-dose flies with drag
+
+See `plots/drag/histories_plane3.png`.
+
+- Thrusting starts almost at t = 0, with no LEO wait.
+- While still low (500–750 km), it raises inclination to ~69° to slow J2 regression. P3 also dips briefly to the 200 km floor before the belt crossing, which speeds regression; drag makes this expensive, and it is why P3 and P4 cost ~290 kg.
+- It crosses the inner belt at full thrust around day 90.
+- It then parks near 12 000 km, in the gap between the belts (~0.6 rad/day vs ~1 rad/day at GPS), and finishes the raise just before T_ops.
+- The overnight no-drag min-dose paths instead over-raised apogee above GPS (to ~30 000 km). None of the drag solutions do.
+
+**Attribution caveat:** two things changed between `base` and `drag`. One is the physics (drag plus the 200 km floor); the other is the optimizer (exact gradients, which find different and often slightly better local optima). I have not separated them. A no-drag JAX run (`--cd-area 0`, ~40 min) would.
+
+### ECI open-loop validation (slot 0, J2 + drag + Earth rotation + cylindrical shadow)
+
+Errors are ECI mean minus averaged, at arrival. "Trim" is the same rough impulsive clean-up as below.
+
+| sol | da [km] | di [°] | dΩ [°] | dℓ [°] | trim [m/s] |
+|---|---|---|---|---|---|
+| P0 fuel / dose | −170 / −104 | −0.02 / −0.23 | −0.70 / −0.49 | +105 / −94 | 70 / 56 |
+| P1 fuel / dose | −75 / −115 | −0.02 / −0.31 | −0.54 / −1.14 | +169 / +82 | 66 / 89 |
+| P2 fuel / dose | −238 / −1143 | −0.01 / +0.18 | −0.84 / −0.73 | +172 / −99 | 94 / 143 |
+| P3 fuel / dose | +388 / +194 | −0.02 / −0.17 | +1.10 / −0.18 | −68 / +125 | 101 / 52 |
+| P4 fuel / dose | +1178 / −33 | −0.01 / −0.45 | +2.32 / −0.67 | +68 / +147 | 227 / 77 |
+| P5 fuel / dose | +107 / −82 | −0.02 / −0.08 | +0.23 / −0.49 | −61 / +44 | 31 / 41 |
+
+**Validation outcome:**
+- All 12 replay open-loop to ≤ 2.3° in RAAN and ≤ 0.45° in inclination. Semi-major axis error is 0.1–4.4 %; the largest are P2 dose and P4 fuel.
+- Trim is 31–227 m/s, median 74 m/s ≈ 2.4 kg.
+- The overnight P1 min-dose failure (28° RAAN) does not recur: the new P1 min-dose path replays to within 1.1°.
+- The large dℓ is still open-loop semi-major axis drift mapping into phase, as described below.
+
+### New caveats
+
+- **Atmosphere:**
+  - The density is static and mean-solar. Real density at 200–500 km varies by ~10× over the solar cycle, so drag costs near the floor could be several times higher or lower.
+  - Drag area is fixed: sun-tracking arrays change their projected area around each orbit.
+  - The ECI simulator applies drag with the initial 1200 kg mass, while the averaged model uses the current mass. Min-dose paths burn up to 130 kg while still below 1000 km (P3), so the ECI replay over-estimates their drag by up to ~11 % there. Min-fuel paths are within ~1 %.
+- **Rejected attempts:** the deepest ε levels sometimes jump to solutions that never leave LEO (dose ~0.1 rad, |r| ~ 1). SLSQP rejects them ("Singular matrix C"), and the chain retries with a halved step. They are not in the results.
+- **Run interruptions:** app restarts killed the campaign twice. It resumed from cached solves. Six full-thrust solves that stopped just above tolerance were re-solved with `--fix-feas`, all within 1–3 iterations.
 
 ## What was built
 
