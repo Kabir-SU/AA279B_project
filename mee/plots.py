@@ -256,8 +256,8 @@ def tables(R, out):
     if ref:
         L += [f"Reference (slot P0S0, min-time, no wait): {ref['dt']/DAY_TO_SEC:.2f} d, "
               f"{ref['fuel']:.2f} kg, {ref['dose']:.1f} rad", ""]
-    L += ["| slot | case | wait [d] | arc [d] | arrive [d] | propellant [kg] | dose to T_ops [rad] | transfer dose [rad] | resid |",
-          "|---|---|---|---|---|---|---|---|---|"]
+    L += ["| slot | case | wait [d] | arc [d] | arrive [d] | propellant [kg] | dose to T_ops [rad] | transfer dose [rad] | min perigee alt [km] | resid |",
+          "|---|---|---|---|---|---|---|---|---|---|"]
     for j in range(C.P_PLANES):
         for k in range(4):
             for b in (0, 1):
@@ -266,9 +266,11 @@ def tables(R, out):
                     s = R.get(nm)
                     if s is None:
                         continue
+                    ya = s["y_arc"]
+                    rp = np.min(ya[:, 0] / (1.0 + np.hypot(ya[:, 1], ya[:, 2]))) - R_EARTH
                     L.append(f"| P{j}S{k}{' (+cycle)' if b else ''} | {key} | {s['w']/DAY_TO_SEC:.2f} | "
                              f"{s['dt']/DAY_TO_SEC:.2f} | {(s['w']+s['dt'])/DAY_TO_SEC:.2f} | {s['fuel']:.2f} | "
-                             f"{s['dose']:.1f} | {s['dose_transfer']:.1f} | {s['resid_norm']:.1e} |")
+                             f"{s['dose']:.1f} | {s['dose_transfer']:.1f} | {rp:.0f} | {s['resid_norm']:.1e} |")
     L += ["", "Pareto points (slot 0 of each plane): dose [rad] / propellant [kg]", ""]
     for j in range(C.P_PLANES):
         for b in (0, 1):
