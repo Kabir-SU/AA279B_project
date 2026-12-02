@@ -14,12 +14,18 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from scipy.optimize import minimize
 
-from constants import DAY_TO_SEC
+from constants import DAY_TO_SEC, R_EARTH
 from astro import wrap_to_pi
 from mee import averaged as av
 
 FD_STEP = {"w": 1e-5, "dt": 1e-5, "lam": 1e-6, "eta": 1e-5}
 OBJ_SCALE = {"time": 100.0, "fuel": 100.0, "dose": 100.0}   # days, kg, rad
+# Perigee floor on the thrust arc. Drag is not modelled and the dose table is
+# clamped below 200 km, so without it min-dose solutions dive under the
+# parking orbit (some below the surface). Allowed violation measure, see
+# averaged.propagate: 1e-3 ~ 3 km under the floor for one day.
+RP_FLOOR_ALT = 450.0
+RP_VIOL_MAX = 1e-3
 
 
 @dataclass
@@ -34,6 +40,7 @@ class Problem:
     w_fixed: float = None               # [s]; None -> w is a decision variable
     dose_max: float = None              # [rad] epsilon-constraint
     dt_bounds: tuple = (20.0, 400.0)    # days
+    rp_floor_alt: float = RP_FLOOR_ALT  # [km]; None disables the perigee floor
     name: str = ""
     meta: dict = field(default_factory=dict)
 
@@ -86,7 +93,9 @@ class Problem:
     def propagate(self, Z, history=False):
         w, dt, lam, eta = self.unpack(Z)
         t_end = None if self.t_end is None else np.full(w.shape, self.t_end)
-        return av.propagate(self.y0, w, dt, lam, eta, t_end, self.sc, self.cfg, history=history)
+        rf = None if self.rp_floor_alt is None else R_EARTH + self.rp_floor_alt
+        return av.propagate(self.y0, w, dt, lam, eta, t_end, self.sc, self.cfg,
+                            history=history, r_floor=rf)
 
     def residuals(self, Y):
         t = self.targets
@@ -121,6 +130,8 @@ class Problem:
             out.append((self.t_end - w - dt) / DAY_TO_SEC / 100.0)
         if self.dose_max is not None:
             out.append((self.dose_max - Y[:, 7]) / OBJ_SCALE["dose"])
+        if self.rp_floor_alt is not None:
+            out.append((RP_VIOL_MAX - Y[:, 8]) / RP_VIOL_MAX)
         return np.stack(out, axis=1) if out else np.zeros((Z.shape[0], 0))
 
 
@@ -214,15 +225,19 @@ def summarize(prob, z, **info):
     res = prob.residuals(Y)[0]
     y_dep = av.coast(np.asarray(prob.y0, float)[None, :], w, prob.cfg)[0]
     y_arr = hist["y_arrive"][0]
+    y_arc = hist["y_arc"][0]
+    rp_min = np.min(y_arc[:, 0] / (1.0 + np.hypot(y_arc[:, 1], y_arc[:, 2])))
     out = dict(
         name=prob.name, z=z, objective=prob.objective, use_eta=prob.cfg.use_eta,
         w=float(w[0]), dt=float(dt[0]), lam_nodes=lam[0], eta_nodes=eta[0],
         t_end=prob.t_end if prob.t_end is not None else float(w[0] + dt[0]),
-        y0=np.asarray(prob.y0, float), y_dep=y_dep, y_arr=y_arr, y_end=Y[0],
+        y0=np.asarray(prob.y0, float), y_dep=y_dep, y_arr=y_arr, y_end=Y[0, :8],
         t_arc=hist["t_arc"][0], y_arc=hist["y_arc"][0], duty=hist["duty"][0],
         fuel=float(prob.y0[6] - Y[0, 6]), dose=float(Y[0, 7]),
         dose_transfer=float(y_arr[7] - y_dep[7]),
         resid=res, resid_norm=float(np.linalg.norm(res)),
+        perigee_min_alt=float(rp_min - R_EARTH),
+        perigee_viol=float(Y[0, 8]) if Y.shape[1] > 8 else 0.0,
         thrust_N=prob.sc.thrust_N, isp_s=prob.sc.isp_s, jd0=prob.cfg.jd0,
         dose_max=np.nan if prob.dose_max is None else prob.dose_max,
         target_keys=np.array(sorted(prob.targets)), **prob.meta,

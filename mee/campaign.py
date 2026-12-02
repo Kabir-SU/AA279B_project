@@ -151,7 +151,8 @@ EPS_MAX_STEPS = 8
 
 
 def ok(s):
-    return s is not None and s["resid_norm"] < 1e-5
+    return (s is not None and s["resid_norm"] < 1e-5
+            and float(s.get("perigee_viol", 0.0)) <= 2.0 * nlp.RP_VIOL_MAX)
 
 
 def promote(s, name):
@@ -254,6 +255,22 @@ def solve_plane(args):
     return j
 
 
+def fix_feas(ref, t_ops, ref_end):
+    """Feasibility-only re-solve of any full-thrust solution left above tolerance."""
+    for f in sorted(OUT.glob("p*_feas.npz")):
+        s = load(f.stem)
+        if ok(s):
+            continue
+        tgt = C.slot_targets(ref_end, int(s["plane"]), int(s["slot"]))
+        prob = replace(problem(tgt, t_ops, f.stem, meta={k: s[k] for k in ("plane", "slot", "branch", "t_ops")}),
+                       objective="none")
+        new = nlp.solve(prob, s["z"], maxiter=300)
+        if new["resid_norm"] < s["resid_norm"]:
+            new["objective"] = "fuel"
+            save(new)
+        log(f"fix-feas {describe(new)}")
+
+
 def main():
     global OUT, SHIELD
     ap = argparse.ArgumentParser()
@@ -263,6 +280,7 @@ def main():
     ap.add_argument("--shield", default="5gcm2")
     ap.add_argument("--tag", default="base")
     ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("--fix-feas", action="store_true", help="only re-solve unconverged feas")
     a = ap.parse_args()
     OUT = ROOT / a.tag
     SHIELD = a.shield
@@ -274,6 +292,9 @@ def main():
     ref_end = ref_state_at(ref, t_ops)
     log(f"reference: dt={ref['dt']/DAY_TO_SEC:.2f} d fuel={ref['fuel']:.2f} kg "
         f"dose={ref['dose']:.1f} rad; T_ops={t_ops/DAY_TO_SEC:.0f} d; shield={SHIELD}")
+    if a.fix_feas:
+        fix_feas(ref, t_ops, ref_end)
+        return
     jobs = [(j, ref, t_ops, ref_end, not a.no_slots) for j in a.planes]
     with Pool(min(a.workers, len(jobs)), initializer=_init, initargs=(a.tag, a.shield)) as pool:
         for j in pool.imap_unordered(solve_plane, jobs):

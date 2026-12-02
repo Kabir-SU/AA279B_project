@@ -195,7 +195,7 @@ def coast(y, dt, cfg):
     return out
 
 
-def propagate(y0, w, dt, lam_nodes, eta_nodes, t_end, sc, cfg, history=False):
+def propagate(y0, w, dt, lam_nodes, eta_nodes, t_end, sc, cfg, history=False, r_floor=None):
     """Wait -> thrust arc -> coast. All times in seconds.
 
     y0        : (8,) or (B, 8) initial averaged state at t = 0
@@ -203,7 +203,9 @@ def propagate(y0, w, dt, lam_nodes, eta_nodes, t_end, sc, cfg, history=False):
     lam_nodes : (B, n_nodes, 5) costate nodes, evenly spaced in arc time
     eta_nodes : (B, n_nodes) effectivity cut-offs (ignored unless cfg.use_eta)
     t_end     : (B,) final epoch, or None to stop at the end of the arc
-    Returns y_end (B, 8) and, with history=True, a dict of time histories.
+    r_floor   : [km] perigee floor; if given, a 9th column is appended to y_end:
+                sum over RK4 steps of h[day] * max(0, (r_floor - r_p) / 100 km)^2
+    Returns y_end (B, 8 or 9) and, with history=True, a dict of time histories.
     """
     B = w.shape[0]
     y = np.broadcast_to(np.asarray(y0, dtype=float), (B, 8)).copy()
@@ -217,6 +219,7 @@ def propagate(y0, w, dt, lam_nodes, eta_nodes, t_end, sc, cfg, history=False):
         ys = np.empty((B, N + 1, 8))
         duty = np.empty((B, N + 1))
         ts[:, 0], ys[:, 0] = w, y
+    viol = np.zeros(B)
 
     def f(s_frac, y_):
         tau = s_frac / N
@@ -230,6 +233,9 @@ def propagate(y0, w, dt, lam_nodes, eta_nodes, t_end, sc, cfg, history=False):
         k3 = f(s + 0.5, y + 0.5 * hc * k2)
         k4 = f(s + 1.0, y + hc * k3)
         y = y + (hc / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+        if r_floor is not None:
+            rp = y[:, 0] / (1.0 + np.hypot(y[:, 1], y[:, 2]))
+            viol += (h / DAY_TO_SEC) * np.maximum(0.0, (r_floor - rp) / 100.0) ** 2
         if history:
             ts[:, s + 1], ys[:, s + 1] = w + (s + 1) * h, y
 
@@ -244,6 +250,8 @@ def propagate(y0, w, dt, lam_nodes, eta_nodes, t_end, sc, cfg, history=False):
     y_arc = y
     if t_end is not None:
         y = coast(y, t_end - (w + dt), cfg)
+    if r_floor is not None:
+        y = np.column_stack([y, viol])
     if history:
         return y, {"t_arc": ts, "y_arc": ys, "duty": duty, "y_arrive": y_arc}
     return y

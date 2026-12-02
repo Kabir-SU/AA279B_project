@@ -2,8 +2,8 @@
 
 The costate time history lambda(t) is applied as open-loop steering on the
 osculating MEE (Shannon Sec. 4 validation): u = A^T lambda / |A^T lambda|,
-with the effectivity gate evaluated on the current osculating orbit and
-thrust zeroed in Earth's cylindrical shadow (sun.in_earth_shadow).
+with the same soft effectivity throttle as the averaged model evaluated on
+the current osculating orbit, and thrust zeroed in Earth's cylindrical shadow.
 """
 
 import numpy as np
@@ -14,6 +14,7 @@ from sim import Satellite, Simulator
 from mee import mee, averaged as av, environment as env
 
 _LG = 2.0 * np.pi * np.arange(120) / 120
+K_EFF = av.Config(jd0=0.0).k_eff
 
 
 def _primer(x, lam, L):
@@ -54,17 +55,21 @@ def steering_thrust_fn(lam_of_t, mass_of_t, sc, eclipse, jd0,
             lam = per(lam_of_t, i)(t)
             u = _primer(x[:5], lam, x[5])
             eta_f = per(eta_of_t, i) if eta_of_t is not None else None
+            throttle = 1.0
             if eta_f is not None:
                 ec = eta_f(t)
-                if ec > 0.0:
+                if ec > -1.0:
+                    # same soft effectivity throttle as averaged.rhs (k_eff logistic)
                     etas = np.linalg.norm(_primer(x[:5], lam, _LG), axis=-1)
                     lo, hi = etas.min(), etas.max()
-                    if (np.linalg.norm(u) - lo) / (hi - lo + 1e-3 * hi) < ec:
+                    eh = (np.linalg.norm(u) - lo) / (hi - lo + 1e-3 * hi)
+                    throttle = 0.5 * (1.0 + np.tanh(0.5 * K_EFF * (eh - ec)))
+                    if throttle < 1e-6:
                         continue
             uh = u / np.linalg.norm(u)
             ir, it, ih = mee.rtn_basis(r, v)
             a_T = sc.thrust_N / per(mass_of_t, i)(t) * 1e-3
-            acc[i] = illum * a_T * (uh[0] * ir + uh[1] * it + uh[2] * ih)
+            acc[i] = throttle * illum * a_T * (uh[0] * ir + uh[1] * it + uh[2] * ih)
         return acc
 
     return thrust_fn
@@ -86,7 +91,7 @@ def solution_callables(sol):
 
     def eta(t):
         tau = np.clip((t - w) / dt, 0.0, 1.0)
-        return float(np.interp(tau, tau_n, etas)) if sol["use_eta"] else 0.0
+        return float(np.interp(tau, tau_n, etas)) if sol["use_eta"] else -2.0
 
     return lam, mass, eta, (w, w + dt)
 
@@ -168,7 +173,23 @@ def _validate_one(args):
     err = np.stack([a_e - a_a, np.rad2deg(inc(E) - inc(Y)),
                     np.rad2deg(wrap_to_pi(raan(E) - raan(Y))),
                     np.rad2deg(wrap_to_pi(E[:, 6] - Y[:, 5]))], -1)
-    return s["name"], t, err
+    return s["name"], t, err, float(s["w"] + s["dt"])
+
+
+TRIM_PHASE_DAYS = 20.0
+
+
+def trim_dv(err_row, a=26560.0, inc=np.deg2rad(55.0)):
+    """Rough impulsive clean-up [m/s] of an arrival error row (da km, di, dRAAN, dell deg):
+    tangential a-fix + one plane change + a two-burn phasing drift over TRIM_PHASE_DAYS."""
+    from constants import MU_EARTH, DAY_TO_SEC
+    v = np.sqrt(MU_EARTH / a)
+    n = v / a
+    da, di, dO, dl = err_row[0], *np.deg2rad(err_row[1:4])
+    dv_a = 0.5 * v * abs(da) / a
+    dv_plane = v * np.hypot(di, np.sin(inc) * dO)
+    dv_phase = v * (2.0 / 3.0) * abs(dl) / (TRIM_PHASE_DAYS * DAY_TO_SEC) / n
+    return 1e3 * (dv_a + dv_plane + dv_phase)
 
 
 def main():
@@ -184,6 +205,7 @@ def main():
     ap.add_argument("--names", nargs="*", default=None)
     ap.add_argument("--rtol", type=float, default=1e-9)
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--suffix", default="", help="output file suffix")
     a = ap.parse_args()
     res = Path(__file__).parent / "results" / a.tag
     names = a.names or [f"p{j}k0_{key}" for j in range(6) for key in ("fuel", "dose")]
@@ -192,13 +214,14 @@ def main():
     with Pool(min(a.workers, len(paths))) as pool:
         out = pool.map(_validate_one, [(p, a.rtol) for p in paths])
     arrs = {"names": np.array([o[0] for o in out])}
-    for i, (_, t, err) in enumerate(out):
-        arrs[f"t{i}"], arrs[f"err{i}"] = t, err
-    np.savez(res / "eci_validation.npz", **arrs)
-    for nm, t, err in out:
-        print(f"{nm:<14} final errors: da={err[-1,0]:+8.2f} km di={err[-1,1]:+.4f} deg "
-              f"dRAAN={err[-1,2]:+.3f} deg dell={err[-1,3]:+8.2f} deg | "
-              f"max|dRAAN|={np.abs(err[:,2]).max():.3f} max|dell|={np.abs(err[:,3]).max():.1f}")
+    for i, (_, t, err, ta) in enumerate(out):
+        arrs[f"t{i}"], arrs[f"err{i}"], arrs[f"tarr{i}"] = t, err, ta
+    np.savez(res / f"eci_validation{a.suffix}.npz", **arrs)
+    for nm, t, err, ta in out:
+        e = err[np.argmin(np.abs(t - ta))]
+        print(f"{nm:<14} arrival: da={e[0]:+8.2f} km di={e[1]:+.3f} dRAAN={e[2]:+.3f} "
+              f"dell={e[3]:+7.2f} deg trim~{trim_dv(e):5.1f} m/s | T_ops: da={err[-1,0]:+8.2f} km "
+              f"dRAAN={err[-1,2]:+.3f} dell={err[-1,3]:+8.2f} deg")
     print(f"{time.time()-t0:.0f} s")
 
 

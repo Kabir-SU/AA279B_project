@@ -142,6 +142,15 @@ def pareto_points(R, j, k=0, branch=0):
     return sorted(pts)
 
 
+def nondominated(pts):
+    """Subset of (dose, fuel, key) points not dominated in both objectives."""
+    keep = []
+    for d, f, k_ in sorted(pts):
+        if not keep or f < keep[-1][1] - 1e-6:
+            keep.append((d, f, k_))
+    return keep
+
+
 def full_thrust_point(R, j, k=0, branch=0):
     s = R.get(f"p{j}k{k}" + (f"b{branch}" if branch else "") + "_feas")
     return (s["dose"], s["fuel"]) if ok(s) else None
@@ -154,6 +163,8 @@ def plot_pareto(R, out):
             pts = pareto_points(R, j, 0, b)
             if pts:
                 d, f, _ = zip(*pts)
+                ax.plot(d, f, "o" if b == 0 else "s", color=PLANE_COLORS[j], ms=3, alpha=0.3)
+                d, f, _ = zip(*nondominated(pts))
                 ax.plot(d, f, mk, color=PLANE_COLORS[j], ms=4,
                         label=f"P{j}" + (" (+1 RAAN cycle wait)" if b else ""))
             ft = full_thrust_point(R, j, 0, b)
@@ -261,7 +272,7 @@ def tables(R, out):
     L += ["", "Pareto points (slot 0 of each plane): dose [rad] / propellant [kg]", ""]
     for j in range(C.P_PLANES):
         for b in (0, 1):
-            pts = pareto_points(R, j, 0, b)
+            pts = nondominated(pareto_points(R, j, 0, b))
             if pts:
                 L.append(f"- P{j}{' (+cycle)' if b else ''}: " +
                          ", ".join(f"{k_}: {d:.0f}/{f:.1f}" for d, f, k_ in pts))
