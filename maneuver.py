@@ -360,6 +360,120 @@ def payload_for_wet_mass(
     return Stage(wet - propellant - inert, propellant, inert, dv, isp)
 
 
+# Electric-propulsion inert mass. Unlike a chemical stage, whose hardware
+# scales with the propellant it holds, an electric stage is dominated by the
+# power chain -- solar array, PMAD, PPU and thruster -- which scales with
+# *power*, and therefore with thrust and Isp, not with tank size. A high Isp
+# does not buy free payload: it raises the power needed per newton.
+#
+# 20 kg/kW is a whole-chain figure for solar electric propulsion; the usual
+# band is 10-30 and the choice matters, so every number below scales with
+# it directly. It has no source in `papers/` and needs the same citation
+# INERT_FRACTION does.
+ELECTRIC_SPECIFIC_MASS = 20.0     # kg per kW of input power
+XENON_TANK_FRACTION = 0.12        # tankage as a fraction of propellant
+
+
+@dataclass
+class ElectricStage:
+    """Mass breakdown of an electric stage delivering a payload through a burn.
+
+    Mirrors `Stage`, and exists for the same reason: burnout mass is not
+    payload. The difference is where the inert mass comes from. A chemical
+    stage's hardware is a fraction of its propellant; an electric stage's is
+    mostly the power chain, which scales with thrust and Isp.
+
+    That makes the penalty depend on how the vehicle is specified. At a
+    *fixed thrust* -- this class -- the power mass is a flat overhead, so it
+    hurts small vehicles most: the 500 kg / 1 N GPS vehicle in
+    `gps_deployment` carries 453 kg of power system and delivers negative
+    payload. Size the thrust from a *deadline* instead, as
+    `scenarios.branch_comparison` does, and thrust scales with vehicle mass,
+    so the overhead scales too and the penalty becomes size-independent.
+    """
+
+    payload: float
+    propellant: float
+    power_mass: float
+    tank_mass: float
+    delta_v: float
+    isp: float
+    power_w: float
+
+    @property
+    def inert(self) -> float:
+        return self.power_mass + self.tank_mass
+
+    @property
+    def wet(self) -> float:
+        return self.payload + self.propellant + self.inert
+
+    @property
+    def feasible(self) -> bool:
+        return self.payload > 0.0
+
+
+def jet_power(thrust: float, isp: float, efficiency: float = 0.65) -> float:
+    """Input power [W] for `thrust` [N] at `isp` [s]: P = F*g0*Isp/(2*eta)."""
+    return float(thrust * G0 * isp / (2.0 * efficiency))
+
+
+def electric_payload_for_wet_mass(
+    wet: float,
+    dv: float,
+    isp: float,
+    thrust: float,
+    efficiency: float = 0.65,
+    specific_mass: float = ELECTRIC_SPECIFIC_MASS,
+    tank_fraction: float = XENON_TANK_FRACTION,
+) -> ElectricStage:
+    """Payload [kg] an electric vehicle of mass `wet` delivers through `dv`.
+
+    Negative payload means the power system and propellant exceed the
+    vehicle, which is informative in a sweep; check `feasible`.
+    """
+    power_w = jet_power(thrust, isp, efficiency)
+    propellant = wet * (1.0 - float(np.exp(-dv * 1000.0 / (isp * G0))))
+    power_mass = specific_mass * power_w / 1000.0
+    tank_mass = tank_fraction * propellant
+    return ElectricStage(
+        wet - propellant - power_mass - tank_mass,
+        propellant, power_mass, tank_mass, dv, isp, power_w,
+    )
+
+
+def electric_stage_for_payload(
+    payload: float,
+    dv: float,
+    isp: float,
+    thrust: float,
+    efficiency: float = 0.65,
+    specific_mass: float = ELECTRIC_SPECIFIC_MASS,
+    tank_fraction: float = XENON_TANK_FRACTION,
+) -> ElectricStage:
+    """Size the electric vehicle delivering `payload` [kg] through `dv`.
+
+    Closed form: with r = exp(-dv/(g0*Isp)) the propellant and tankage are
+    both proportional to wet mass while the power chain is not, so
+
+        wet = (payload + power_mass) / (r - tank_fraction*(1 - r)).
+
+    The denominator vanishes at the same delta-v ceiling a chemical stage
+    has; past it no vehicle size closes, whatever the power system weighs.
+    """
+    power_w = jet_power(thrust, isp, efficiency)
+    power_mass = specific_mass * power_w / 1000.0
+    r = float(np.exp(-dv * 1000.0 / (isp * G0)))
+    denom = r - tank_fraction * (1.0 - r)
+    if denom <= 0.0:
+        return ElectricStage(payload, float("inf"), power_mass, float("inf"),
+                             dv, isp, power_w)
+    wet = (payload + power_mass) / denom
+    propellant = wet * (1.0 - r)
+    return ElectricStage(payload, propellant, power_mass,
+                         tank_fraction * propellant, dv, isp, power_w)
+
+
 def _join(v_a: float, v_b: float, turn: float) -> float:
     """Delta-v magnitude joining speeds v_a and v_b across an angle."""
     return float(np.sqrt(v_a**2 + v_b**2 - 2.0 * v_a * v_b * np.cos(turn)))

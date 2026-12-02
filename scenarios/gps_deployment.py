@@ -157,6 +157,93 @@ def build(
     return satellites, profiles, selected
 
 
+def close_slot_phase(sats, times, states, targets, end, window):
+    """Second stage: a drift trapezoid that closes the slot phase error.
+
+    The steering laws deliberately leave this undone -- Ruggiero "explicitly
+    omits true-anomaly targeting", Varga's Q-law "leaves final anomaly free"
+    -- and Apa's drift-orbit optimization likewise neglects phasing cost and
+    estimates it afterwards (Sect. 6.5.2). So phase is a separate stage, the
+    low-thrust counterpart of `deployment.plan_phasing`.
+
+    It works because phase and RAAN respond very differently to the same
+    knob. Both are driven by a semimajor-axis offset, but at GPS altitude
+    the along-track rate 1.5*n*da/a is ~500x the nodal rate, so a stage
+    sized for a hundred degrees of phase costs grams and perturbs the node
+    by hundredths of a degree.
+
+    Returns (times, states) for the stage, continuing from `states[..., -1]`.
+    """
+    from phasing import make_phasing_commands, plan_phase_trapezoid
+
+    _, u_rate = target_rates()
+    n_target = np.sqrt(MU_EARTH / GPS_A**3)
+    thrust_params = (1.0, 3000.0)          # matches the Thruster in build()
+    staged = []
+    print(f"\nClosing slot phase over {window / DAY_TO_SEC:.2f} days "
+          f"({len(sats)} satellites)...", flush=True)
+    # Mean, not osculating, semimajor axis. J2 short-period oscillation at
+    # this altitude is of the same order as the transfer's real SMA error
+    # (findings Sect. 4 measures osculating minus mean at +1.67 km), so a
+    # single end-of-transfer sample turns that oscillation into a fictitious
+    # secular drift -- worth 3.6 deg over a 40-day stage, which is larger
+    # than the error being corrected. Averaging over the last two
+    # revolutions removes it.
+    period = 2.0 * np.pi * np.sqrt(GPS_A**3 / MU_EARTH)
+    window_start = np.searchsorted(times, times[-1] - 2.0 * period)
+    for j, target in enumerate(targets):
+        a, _, _, _, omega, mean = cart_to_coe(
+            states[j, :3, -1], states[j, 3:6, -1], MU_EARTH
+        )
+        a_mean = float(np.mean([
+            cart_to_coe(states[j, :3, k], states[j, 3:6, k], MU_EARTH)[0]
+            for k in range(window_start, states.shape[2])
+        ]))
+        target_u = cart_to_coe(target.r, target.v, MU_EARTH)[5] + u_rate * end
+        phase_error = wrap_to_pi(omega + mean - target_u)
+        # The transfer does not finish exactly at GPS_A, and that residual
+        # keeps moving the phase for the whole stage. Aim at where the error
+        # will be, not where it is.
+        drift = (np.sqrt(MU_EARTH / a_mean**3) - n_target) * window
+        plan = plan_phase_trapezoid(
+            (a_mean, 0.0, GPS_I), np.array([-(phase_error + drift)]), window,
+            thrust_params, np.array([states[j, 6, -1]]),
+        )
+        staged.append((plan, make_phasing_commands(plan, mass_0=None)[0]))
+
+    stage_sats = [
+        Satellite(
+            r=states[j, :3, -1].copy(), v=states[j, 3:6, -1].copy(),
+            mass=float(states[j, 6, -1]), area=5.0, cd=2.2,
+            name=sats[j].name, thruster=Thruster(1.0, 3000),
+            dry_mass=sats[j].dry_mass, thrust_command=cmd,
+        )
+        for j, (_, cmd) in enumerate(staged)
+    ]
+    sim = Simulator(stage_sats, perturbations=("J2", "drag"),
+                    rtol=1e-8, atol=1e-10)
+    times, out = sim.propagate(
+        (0, window), t_eval=np.linspace(0, window, NSTEPS), max_step=180
+    )
+    print(f"  {'sat':>6} {'da [km]':>9} {'before [deg]':>13} "
+          f"{'after [deg]':>12} {'prop [kg]':>10} {'a err [km]':>11} {'e':>9}")
+    for j, target in enumerate(targets):
+        a, _, _, _, omega, mean = cart_to_coe(
+            out[j, :3, -1], out[j, 3:6, -1], MU_EARTH
+        )
+        target_u = (cart_to_coe(target.r, target.v, MU_EARTH)[5]
+                    + u_rate * (end + times[-1]))
+        before = np.rad2deg(wrap_to_pi(
+            -staged[j][0].delta_theta_targets[0]))
+        after = np.rad2deg(wrap_to_pi(omega + mean - target_u))
+        e_f = cart_to_coe(out[j, :3, -1], out[j, 3:6, -1], MU_EARTH)[1]
+        print(f"  {sats[j].name:>6} {staged[j][0].delta_a[0]:>9.2f} "
+              f"{before:>13.2f} {after:>12.2f} "
+              f"{states[j, 6, -1] - out[j, 6, -1]:>10.3f} "
+              f"{a - GPS_A:>11.3f} {e_f:>9.2e}")
+    return times, out
+
+
 def run(
     mode="one",
     show=True,
@@ -167,6 +254,7 @@ def run(
     impulse_limited=False,
     max_days=None,
     control="open-loop",
+    phase_days=None,
 ):
     sats, profiles, targets = build(
         mode, eclipses, satellite, impulse_limited, control
@@ -244,6 +332,10 @@ def run(
             f"phase error={np.rad2deg(phase_error):.2f} deg, "
             f"fuel={500 - states[j, 6, -1]:.2f} kg"
         )
+    if phase_days is not None:
+        close_slot_phase(sats, times, states, targets, end,
+                         phase_days * DAY_TO_SEC)
+
     plot_target_constellation(
         states[:, :3, -1],
         expected,
@@ -287,6 +379,14 @@ def main(default_eclipses=True):
              "converge; --days only truncates.",
     )
     parser.add_argument(
+        "--phase-days",
+        type=float,
+        help="After the transfer, run a drift trapezoid for this many days "
+             "to close the slot phase the steering laws leave open. Phase "
+             "is ~500x cheaper than RAAN per km of semimajor-axis offset, "
+             "so this costs grams.",
+    )
+    parser.add_argument(
         "--control", choices=CONTROLLERS, default="open-loop",
         help="Steering law. open-loop replays the plan; the others close on "
              "the target elements.",
@@ -307,6 +407,7 @@ def main(default_eclipses=True):
         satellite=args.satellite,
         impulse_limited=args.impulse_limited,
         max_days=args.max_days,
+        phase_days=args.phase_days,
         control=args.control,
     )
 

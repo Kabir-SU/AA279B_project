@@ -87,7 +87,7 @@ RUNS: list[Run] = [
     Run("phased_array_thrust", _call("phased_array_thrust"), 4.1),
     Run("low_thrust_drift", _call("low_thrust_drift"), 19.6),
     # --- minutes ---
-    Run("cape_canaveral_sso", _module("cape_canaveral_sso", "--no-show"), 53.5,
+    Run("cape_canaveral_sso", _module("cape_canaveral_sso", "--no-show"), 175.0,
         tags={"slow"}),
     Run("vandenberg_sso", _module("vandenberg_sso", "--no-show"), 12.7,
         tags={"slow"}),
@@ -101,8 +101,9 @@ RUNS: list[Run] = [
                                       "--no-show"), 38.1, tags={"slow"}),
     Run("gps_deployment_one_ruggiero_sat4",
         _module("gps_deployment", "--mode", "one", "--satellite", "4",
-                "--control", "ruggiero", "--max-days", "70", "--no-show"),
-        99.9, tags={"slow"}),
+                "--control", "ruggiero", "--max-days", "70",
+                "--phase-days", "40", "--no-show"),
+        89.0, tags={"slow"}),
     Run("raan_phasing", _module("raan_phasing", "--no-show"), 62.3,
         tags={"slow"}),
     # leo_to_geo (LEO->LEO) is deliberately absent: its NLP does not
@@ -112,6 +113,8 @@ RUNS: list[Run] = [
     # --- text only, no figures, but they should still run clean ---
     Run("impulsive_pareto", _module("impulsive_pareto"), 7.1,
         tags={"slow", "noplots"}),
+    Run("branch_comparison", _module("branch_comparison"), 4.9,
+        tags={"noplots"}),
     Run("apa_reproduction", _module("apa_reproduction", "--no-polish"), 79.1,
         tags={"slow", "noplots"}),
 ]

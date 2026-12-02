@@ -168,12 +168,12 @@ Then: `python -m scenarios.my_scenario`.
 |---|---|
 | Impulsive deployment | Working, propagator-validated on all six planes |
 | Impulsive deployment with noise | Not started |
-| Low-thrust orbit change | **a, e, i work**: `ruggiero` closes to 20198 km, e = 1e-4, i = 54.94 deg by day 60. Open-loop still ends at e = 0.15 |
-| Low-thrust RAAN | Separate maneuver (`phasing.py`), not the controller. Closed form 3.4 deg worst, `--ms` 0.12 deg |
-| Low-thrust slot phase | **Not controlled**: runs finish 162 deg out |
+| Low-thrust orbit change | **a, e, i work** under `ruggiero`: GPS reaches 20198 km / e = 1e-4 / 54.94 deg, Cape SSO 596.6 km / e = 9e-4 / 97.793 deg. Open-loop still ends at e = 0.15 (GPS) and decays outright on the 46 deg Cape transfer |
+| Low-thrust RAAN | Separate maneuver (`phasing.py`), not the controller. Closed form 1.4 deg worst, `--ms` 0.12 deg |
+| Low-thrust slot phase | Closed by a second drift stage (`--phase-days`): 162 deg -> **0.28 deg** in 40 d for 0.18 kg |
 | Averaged planning | `avg.py` reproduces Kluever Case A to 2.8% on time, 0.7% on mass ratio |
 | Low-thrust orbit change with noise | Not started |
-| Comparison | Unblocked for a, e, i; still needs slot phasing |
+| Comparison | **Done**: `scenarios/branch_comparison.py`. Electric crosses over at ~73 d and is 2.9x lighter at 240 d; below ~40 d it cannot close at any vehicle size |
 
 Next steps are one line each in
 [docs/low_thrust_constellation_research.md § Next branch](docs/low_thrust_constellation_research.md#next-branch-work-items).
