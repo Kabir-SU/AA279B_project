@@ -1,0 +1,2 @@
+jax>=0.8          # exact NLP Jacobians (mee/jx.py); set nlp.USE_JAX = False to run without
+spacepy==0.7.0     # IRBEM AE8/AP8 for mee/degradation.py (post-hoc solar-array damage)
