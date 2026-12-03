@@ -54,10 +54,11 @@ def load(name):
 
 
 def describe(s):
+    ddd = s.get("ddd", np.nan)
     return (f"{s['name']:<22} ok={s['resid_norm'] < 1e-5!s:<5} |r|={s['resid_norm']:.1e} "
             f"nit={s.get('nit', 0):>3} w={s['w']/DAY_TO_SEC:7.2f}d dt={s['dt']/DAY_TO_SEC:6.2f}d "
             f"fuel={s['fuel']:7.2f}kg dose={s['dose']:7.1f}rad (transfer {s['dose_transfer']:6.1f}) "
-            f"[{s.get('message', '')}]")
+            + (f"Dd={ddd:.3e} " if np.isfinite(ddd) else "") + f"[{s.get('message', '')}]")
 
 
 def cfg(use_eta=False):
@@ -209,30 +210,38 @@ def solve_slot(j, k, ref, t_ops, ref_end, plane_raw=None, branch=0):
     return out
 
 
-def pareto_chain(p5, raw_fuel, fuel, tgt, tag, base=None, shift=None, max_steps=EPS_MAX_STEPS):
+METRIC = {"dose": ("dose_max", lambda eps: eps + 1.0, "rad"),       # TID [rad], +1 rad slack
+          "ddd": ("ddd_max", lambda eps: 1.01 * eps, "MeV/g")}     # D_d [MeV/g], +1 % slack
+
+
+def pareto_chain(p5, raw_fuel, fuel, tgt, tag, base=None, shift=None, max_steps=EPS_MAX_STEPS,
+                 metric="dose"):
     """Epsilon-constraint front from a min-fuel solution: min propellant s.t.
-    dose <= eps. eps is stepped DOWN from the min-fuel dose by EPS_STEP (halved
-    on failure, up to 3 attempts per level), or, when base (a dict of a sibling
-    slot's eps solutions) is given, taken from those levels and warm-started
-    with shift(prob, base_solution). Returns {eps0.., dose} (polished)."""
+    metric <= eps (metric "dose" = TID y[7], "ddd" = D_d y[8]). eps is stepped
+    DOWN from the min-fuel value by EPS_STEP (halved on failure, up to 3
+    attempts per level), or, when base (a dict of a sibling slot's eps
+    solutions) is given, taken from those levels and warm-started with
+    shift(prob, base_solution). Returns {eps0.., dose} (polished; "dose" is the
+    lowest-metric point)."""
     out = {}
+    field, slack, unit = METRIC[metric]
 
     def attempt(i, a, eps, z0, maxiter=150):
-        p = replace(p5, dose_max=eps, name=f"{tag}_eps{i}t{a}_raw")
+        p = replace(p5, **{field: eps}, name=f"{tag}_eps{i}t{a}_raw")
         r = run(p, z0, maxiter=maxiter)
         s = polish(p, r, tgt)
-        good = ok(s) and s["dose"] <= eps + 1.0
+        good = ok(s) and s[metric] <= slack(eps)
         return r, s, good
 
     if base is None:
-        z_prev, d_prev = raw_fuel["z"], fuel["dose"]
+        z_prev, d_prev = raw_fuel["z"], fuel[metric]
         step = EPS_STEP * d_prev
         i, a = 0, 0
         while i < max_steps:
             r, s, good = attempt(i, a, d_prev - step, z_prev)
             if good:
                 out[f"eps{i}"] = promote(s, f"{tag}_eps{i}")
-                z_prev, d_prev = r["z"], s["dose"]
+                z_prev, d_prev = r["z"], s[metric]
                 i, a = i + 1, 0
             else:
                 a += 1
@@ -244,13 +253,13 @@ def pareto_chain(p5, raw_fuel, fuel, tgt, tag, base=None, shift=None, max_steps=
             b = base.get(f"eps{i}")
             if b is None:
                 break
-            r, s, good = attempt(i, 0, float(b["dose_max"]), shift(p5, b))
+            r, s, good = attempt(i, 0, float(b[field]), shift(p5, b))
             if good:
                 out[f"eps{i}"] = promote(s, f"{tag}_eps{i}")
-    best = min(out.values(), key=lambda s: s["dose"], default=fuel)
+    best = min(out.values(), key=lambda s: s[metric], default=fuel)
     out["dose"] = promote(best, f"{tag}_dose")
-    log(f"{tag}: fuel {fuel['fuel']:.1f} kg / {fuel['dose']:.0f} rad -> "
-        f"min-dose {best['fuel']:.1f} kg / {best['dose']:.0f} rad ({len(out) - 1} eps points)")
+    log(f"{tag}: fuel {fuel['fuel']:.1f} kg / {fuel[metric]:.4g} {unit} -> "
+        f"min-{metric} {best['fuel']:.1f} kg / {best[metric]:.4g} {unit} ({len(out) - 1} eps points)")
     return out
 
 
@@ -396,10 +405,105 @@ def run_geo(a):
     log("campaign finished")
 
 
+# --------------------------------------------------------------------------
+# GEO, three objectives: propellant, TID (Badavi 5 g/cm^2), D_d (arrays)
+GRID_FRACS = (0.2, 0.4, 0.6, 0.8)      # eps levels between each metric's min and its min-fuel value
+
+
+def _geo3d_base(name, ref, t_ops):
+    """Phase A: full-thrust feasibility + min-fuel (polished), 9-state."""
+    lon = next(sat[3] for sat in geo.SATS if sat[0] == name)
+    tgt = geo.targets(lon, t_ops)
+    tgt5 = {key: v for key, v in tgt.items() if key != "ell"}
+    feas = problem(tgt, t_ops, f"{name}_feas", meta={"lon": lon, "t_ops": t_ops})
+    f = run(feas, geo_feas_guess(feas, ref), maxiter=500)
+    p5, z_fuel = nlp.with_eta(replace(feas, targets=tgt5), f["z"], objective="fuel", name=f"{name}_fuel_raw")
+    raw = run(p5, z_fuel)
+    return p5, raw, polish(p5, raw, tgt), tgt
+
+
+def geo3d_base(args):
+    name, ref, t_ops = args
+    try:
+        _geo3d_base(name, ref, t_ops)
+    except Exception as exc:
+        import traceback
+        log(f"{name} base FAILED: {exc!r}\n{traceback.format_exc()}")
+    return name
+
+
+def geo3d_chain(args):
+    """Phase B: min-TID or min-D_d epsilon chain for one satellite."""
+    name, metric, ref, t_ops = args
+    try:
+        p5, raw, fuel, tgt = _geo3d_base(name, ref, t_ops)
+        pareto_chain(p5, raw, fuel, tgt, f"{name}_{'T' if metric == 'dose' else 'D'}",
+                     max_steps=GEO_EPS_MAX_STEPS, metric=metric)
+    except Exception as exc:
+        import traceback
+        log(f"{name} {metric} FAILED: {exc!r}\n{traceback.format_exc()}")
+    return name, metric
+
+
+def _chain(name, letter):
+    pts = [load(f"{name}_fuel")] + [load(f"{name}_{letter}_eps{i}") for i in range(GEO_EPS_MAX_STEPS)]
+    return [s for s in pts if s is not None and ok(s)]
+
+
+def geo3d_grid_point(args):
+    """Phase C: min fuel s.t. TID <= eT and D_d <= eD, warm-started from the
+    chain solution closest to satisfying both caps."""
+    name, i, j, eT, eD, ref, t_ops = args
+    try:
+        p5, raw, fuel, tgt = _geo3d_base(name, ref, t_ops)
+        cands = _chain(name, "T") + _chain(name, "D")
+        viol = lambda s: max(0.0, s["dose"] / eT - 1.0) + max(0.0, s["ddd"] / eD - 1.0)
+        start = min(cands, key=lambda s: (round(viol(s), 3), s["fuel"]))
+        p = replace(p5, dose_max=eT, ddd_max=eD, name=f"{name}_G{i}{j}_raw")
+        r = run(p, p5.pack(start["w"], start["dt"], start["lam_nodes"], start["eta_nodes"]), maxiter=150)
+        sol = polish(p, r, tgt)
+        good = ok(sol) and sol["dose"] <= eT + 1.0 and sol["ddd"] <= 1.01 * eD
+        log(f"{name} grid ({i},{j}) eT={eT:.1f} rad eD={eD:.3e}: {'ok' if good else 'REJECTED'} "
+            f"fuel {sol['fuel']:.2f} kg TID {sol['dose']:.1f} D_d {sol['ddd']:.3e} (start {start['name']})")
+    except Exception as exc:
+        import traceback
+        log(f"{name} grid ({i},{j}) FAILED: {exc!r}\n{traceback.format_exc()}")
+    return name, i, j
+
+
+def run_geo3d(a):
+    """Three-objective GEO deployment for a subset of SBAS GEOs (default the 3 WAAS)."""
+    ref = geo_reference()
+    t_ops = np.ceil(a.tops_k * ref["dt"] / DAY_TO_SEC) * DAY_TO_SEC
+    log(f"GEO-3D reference ({a.injection}, 9-state): dt={ref['dt']/DAY_TO_SEC:.2f} d fuel={ref['fuel']:.2f} kg "
+        f"TID={ref['dose']:.1f} rad D_d={ref.get('ddd', np.nan):.3e} MeV/g; T_ops={t_ops/DAY_TO_SEC:.0f} d")
+    names = a.sats or [s[0] for s in geo.SATS if s[1] == "WAAS"]
+    init = (a.tag, a.shield, a.cd_area, not a.numpy_fd, a.injection, True)
+    with Pool(min(a.workers, len(names)), initializer=_init, initargs=init) as pool:   # phase A
+        for name in pool.imap_unordered(geo3d_base, [(n, ref, t_ops) for n in names]):
+            log(f"{name} min-fuel done")
+    with Pool(min(a.workers, 2 * len(names)), initializer=_init, initargs=init) as pool:   # phase B
+        for name, metric in pool.imap_unordered(geo3d_chain, [(n, m, ref, t_ops) for n in names
+                                                              for m in ("dose", "ddd")]):
+            log(f"{name} {metric} chain done")
+    jobs = []
+    for n in names:
+        T, D = _chain(n, "T"), _chain(n, "D")
+        t_lo, t_hi = min(s["dose"] for s in T), max(s["dose"] for s in T + D)
+        d_lo, d_hi = min(s["ddd"] for s in D), max(s["ddd"] for s in T + D)
+        for i, fi in enumerate(GRID_FRACS):
+            for j, fj in enumerate(GRID_FRACS):
+                jobs.append((n, i, j, t_lo + fi * (t_hi - t_lo), d_lo + fj * (d_hi - d_lo), ref, t_ops))
+    with Pool(min(a.workers, len(jobs)), initializer=_init, initargs=init) as pool:   # phase C
+        for _ in pool.imap_unordered(geo3d_grid_point, jobs):
+            pass
+    log("campaign finished")
+
+
 def main():
     global OUT, SHIELD
     ap = argparse.ArgumentParser()
-    ap.add_argument("--scenario", choices=("gps", "geo"), default="gps")
+    ap.add_argument("--scenario", choices=("gps", "geo", "geo3d"), default="gps")
     ap.add_argument("--injection", choices=tuple(geo.INJECTIONS), default="gto", help="geo only")
     ap.add_argument("--tops-k", type=float, default=1.5, help="geo only: T_ops = k * t_ref")
     ap.add_argument("--sats", nargs="*", default=None, help="geo only: subset by name")
@@ -416,9 +520,13 @@ def main():
     OUT = ROOT / a.tag
     SHIELD = a.shield
     OUT.mkdir(parents=True, exist_ok=True)
-    _init(a.tag, a.shield, a.cd_area, not a.numpy_fd, a.injection if a.scenario == "geo" else None)
+    _init(a.tag, a.shield, a.cd_area, not a.numpy_fd,
+          a.injection if a.scenario in ("geo", "geo3d") else None, a.scenario == "geo3d")
     if a.scenario == "geo":
         run_geo(a)
+        return
+    if a.scenario == "geo3d":
+        run_geo3d(a)
         return
 
     ref = reference()
@@ -436,10 +544,12 @@ def main():
     log("campaign finished")
 
 
-def _init(tag, shield, cd_area, use_jax=True, injection=None):
+def _init(tag, shield, cd_area, use_jax=True, injection=None, ddd=False):
     global OUT, SHIELD, SC, Y0
     nlp.USE_JAX = use_jax
     Y0 = C.y_parking() if injection is None else geo.y_injection(injection)
+    if ddd:                                       # 9-state: y[8] = D_d [MeV/g]
+        Y0 = np.append(Y0, 0.0)
     OUT = ROOT / tag
     SHIELD = shield
     SC = replace(C.SC, cd_area=cd_area)
