@@ -102,7 +102,7 @@ def osculating_start(y_mean, jd0, perturbations=("J2",), n_iter=4):
     cfg = av.Config(jd0=jd0)
     _, _, ell_dot = av.j2_rates(*[np.array([c]) for c in y_mean[:5]])
     x = np.array(y_mean[:5], dtype=float)
-    L0 = y_mean[5]                                   # e ~ 0: true ~ mean longitude
+    L0 = mee.mean_to_true_longitude(y_mean[1], y_mean[2], y_mean[5])   # valid for GTO too
     T = DAY_TO_SEC
     tt = np.linspace(0.0, T, 600)
     for _ in range(n_iter):
@@ -175,16 +175,18 @@ def _validate_one(args):
     raan = lambda X: np.arctan2(X[:, 4], X[:, 3])
     err = np.stack([a_e - a_a, np.rad2deg(inc(E) - inc(Y)),
                     np.rad2deg(wrap_to_pi(raan(E) - raan(Y))),
-                    np.rad2deg(wrap_to_pi(E[:, 6] - Y[:, 5]))], -1)
+                    np.rad2deg(wrap_to_pi(E[:, 6] - Y[:, 5])),
+                    np.hypot(E[:, 1], E[:, 2]) - np.hypot(Y[:, 1], Y[:, 2])], -1)
     return s["name"], t, err, float(s["w"] + s["dt"])
 
 
 TRIM_PHASE_DAYS = 20.0
 
 
-def trim_dv(err_row, a=26560.0, inc=np.deg2rad(55.0)):
-    """Rough impulsive clean-up [m/s] of an arrival error row (da km, di, dRAAN, dell deg):
-    tangential a-fix + one plane change + a two-burn phasing drift over TRIM_PHASE_DAYS."""
+def trim_dv(err_row, a=26560.0, inc=np.deg2rad(55.0), with_e=False):
+    """Rough impulsive clean-up [m/s] of an arrival error row (da km, di, dRAAN, dell deg,
+    de): tangential a-fix + one plane change + a two-burn phasing drift over
+    TRIM_PHASE_DAYS (+ circularization v |de| / 2 when with_e, used for GEO)."""
     from constants import MU_EARTH, DAY_TO_SEC
     v = np.sqrt(MU_EARTH / a)
     n = v / a
@@ -192,7 +194,8 @@ def trim_dv(err_row, a=26560.0, inc=np.deg2rad(55.0)):
     dv_a = 0.5 * v * abs(da) / a
     dv_plane = v * np.hypot(di, np.sin(inc) * dO)
     dv_phase = v * (2.0 / 3.0) * abs(dl) / (TRIM_PHASE_DAYS * DAY_TO_SEC) / n
-    return 1e3 * (dv_a + dv_plane + dv_phase)
+    dv_e = 0.5 * v * abs(err_row[4]) if with_e else 0.0
+    return 1e3 * (dv_a + dv_plane + dv_phase + dv_e)
 
 
 def main():
@@ -211,7 +214,15 @@ def main():
     ap.add_argument("--suffix", default="", help="output file suffix")
     a = ap.parse_args()
     res = Path(__file__).parent / "results" / a.tag
-    names = a.names or [f"p{j}k0_{key}" for j in range(6) for key in ("fuel", "dose")]
+    is_geo = a.tag.startswith("geo")
+    if is_geo:
+        from mee import geo
+        one_per_system = ["WAAS-117W", "EGNOS-31E", "GAGAN-83E", "QZS-3"]
+        names = a.names or [f"{n}_{key}" for n in one_per_system for key in ("fuel", "knee", "dose")]
+        trim = lambda e: trim_dv(e, a=geo.A_GEO, inc=0.0, with_e=True)
+    else:
+        names = a.names or [f"p{j}k0_{key}" for j in range(6) for key in ("fuel", "dose")]
+        trim = trim_dv
     paths = [res / f"{n}.npz" for n in names if (res / f"{n}.npz").exists()]
     t0 = time.time()
     with Pool(min(a.workers, len(paths))) as pool:
@@ -222,9 +233,14 @@ def main():
     np.savez(res / f"eci_validation{a.suffix}.npz", **arrs)
     for nm, t, err, ta in out:
         e = err[np.argmin(np.abs(t - ta))]
-        print(f"{nm:<14} arrival: da={e[0]:+8.2f} km di={e[1]:+.3f} dRAAN={e[2]:+.3f} "
-              f"dell={e[3]:+7.2f} deg trim~{trim_dv(e):5.1f} m/s | T_ops: da={err[-1,0]:+8.2f} km "
-              f"dRAAN={err[-1,2]:+.3f} dell={err[-1,3]:+8.2f} deg")
+        if is_geo:                               # dell = longitude error (same GMST)
+            print(f"{nm:<16} arrival: da={e[0]:+8.2f} km de={e[4]:+.4f} di={e[1]:+.3f} deg "
+                  f"dlon={e[3]:+7.2f} deg trim~{trim(e):5.1f} m/s | T_ops: da={err[-1,0]:+8.2f} km "
+                  f"dlon={err[-1,3]:+8.2f} deg")
+        else:
+            print(f"{nm:<14} arrival: da={e[0]:+8.2f} km di={e[1]:+.3f} dRAAN={e[2]:+.3f} "
+                  f"dell={e[3]:+7.2f} deg trim~{trim(e):5.1f} m/s | T_ops: da={err[-1,0]:+8.2f} km "
+                  f"dRAAN={err[-1,2]:+.3f} dell={err[-1,3]:+8.2f} deg")
     print(f"{time.time()-t0:.0f} s")
 
 

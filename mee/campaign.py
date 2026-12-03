@@ -152,6 +152,7 @@ def polish(prob5, raw, tgt):
 
 EPS_STEP = 0.06        # fraction of the min-fuel dose per epsilon step
 EPS_MAX_STEPS = 8
+GEO_EPS_MAX_STEPS = 16  # GEO fronts were still descending after 8 steps of 6 %
 
 
 def ok(s):
@@ -208,7 +209,7 @@ def solve_slot(j, k, ref, t_ops, ref_end, plane_raw=None, branch=0):
     return out
 
 
-def pareto_chain(p5, raw_fuel, fuel, tgt, tag, base=None, shift=None):
+def pareto_chain(p5, raw_fuel, fuel, tgt, tag, base=None, shift=None, max_steps=EPS_MAX_STEPS):
     """Epsilon-constraint front from a min-fuel solution: min propellant s.t.
     dose <= eps. eps is stepped DOWN from the min-fuel dose by EPS_STEP (halved
     on failure, up to 3 attempts per level), or, when base (a dict of a sibling
@@ -227,7 +228,7 @@ def pareto_chain(p5, raw_fuel, fuel, tgt, tag, base=None, shift=None):
         z_prev, d_prev = raw_fuel["z"], fuel["dose"]
         step = EPS_STEP * d_prev
         i, a = 0, 0
-        while i < EPS_MAX_STEPS:
+        while i < max_steps:
             r, s, good = attempt(i, a, d_prev - step, z_prev)
             if good:
                 out[f"eps{i}"] = promote(s, f"{tag}_eps{i}")
@@ -239,7 +240,7 @@ def pareto_chain(p5, raw_fuel, fuel, tgt, tag, base=None, shift=None):
                 if a > 2:
                     break
     else:
-        for i in range(EPS_MAX_STEPS):
+        for i in range(max_steps):
             b = base.get(f"eps{i}")
             if b is None:
                 break
@@ -359,7 +360,7 @@ def solve_geo_sat(args):
                                   name=f"{name}_fuel_raw")
         raw = run(p5, z_fuel)
         fuel = polish(p5, raw, tgt)
-        pareto_chain(p5, raw, fuel, tgt, name)
+        pareto_chain(p5, raw, fuel, tgt, name, max_steps=GEO_EPS_MAX_STEPS)
     except Exception as exc:                       # keep other satellites running
         import traceback
         log(f"{name} FAILED: {exc!r}\n{traceback.format_exc()}")

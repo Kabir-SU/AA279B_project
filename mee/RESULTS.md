@@ -1,6 +1,127 @@
-# MEE-averaged deployment of a GPS-like Walker 24/6/1: fuel vs radiation
+# MEE-averaged low-thrust deployment for PNT: GPS Walker 24/6/1 and SBAS GEO, fuel vs radiation
 
-Overnight run, 2026-12-01/02, branch `mee-averaging` (local only, not pushed). The drag update below (2026-12-02 afternoon, tag `drag`) is the current result. Everything after it describes the overnight no-drag run (tag `base`), kept as the baseline.
+Branch `mee-averaging`, local only, not pushed. Sections, newest first:
+1. **SBAS GEO deployment** (tags `geo_gto`, `geo_leo`, 2026-12-02 evening).
+2. **GPS Walker with drag** (tag `drag`), the current GPS result.
+3. The overnight no-drag GPS run (tag `base`), kept as the baseline.
+
+## SBAS GEO deployment: GTO start vs LEO start (tags `geo_gto`, `geo_leo`)
+
+### Setup
+
+- **Ten SBAS GEO slots** ([geo.py](geo.py)):
+
+  | system | station longitude | host spacecraft |
+  |---|---|---|
+  | WAAS | 117°W | Eutelsat 117 West B |
+  | WAAS | 125°W | Galaxy 30 |
+  | WAAS | 129°W | SES-15 |
+  | EGNOS | 5°W | Eutelsat 5 West B |
+  | EGNOS | 5°E | SES-5 |
+  | EGNOS | 31.5°E | Astra 5B |
+  | GAGAN | 55°E | GSAT-8 |
+  | GAGAN | 83°E | GSAT-10 |
+  | GAGAN | 93.5°E | GSAT-15 |
+  | QZSS | 127°E | QZS-3 |
+
+  Longitudes are from my knowledge and were not all confirmed against current operator lists; check them before quoting.
+- **Targets at T_ops:**
+  - e = 0, i = 0.
+  - A_GEO = 42 166.26 km, geosynchronous *including J2*: 2.09 km above Kepler's value, so a station holds to 1e-11 °/day (G8).
+  - Mean longitude = GMST(T_ops) + station longitude.
+- **Two starts, everything else identical:**
+  - **GTO** 250 × 35 786 km at 27° (Cape), argument of perigee 178°.
+  - **LEO** 500 km at 28.5°.
+  - Both start at the common epoch 2027-01-01, RAAN 0.
+  - Both use the same bus and drag model as the GPS case.
+- **Horizon:**
+  - T_ops = ⌈1.5 × t_ref⌉, where t_ref is the constant-max-thrust (no coasting) min-time transfer, which also seeds every satellite.
+  - The seed costates push (f, g) and (h, k) toward zero.
+  - The wait w is free and doubles as the longitude-phasing handle: ∂ℓ/∂w = n_injection − ω_E.
+- **Fronts:** the same ε chain as the GPS case, up to 16 steps.
+
+### Model changes needed for GTO (e = 0.73)
+
+- **Exact cylindrical eclipse on an ellipse** (`environment.sunlit_arc`, `jx.sunlit_arc`).
+  - On the ellipse, a point is in shadow when G(θ) = r(θ)·√(1 − cos²β cos²θ) − R_E < 0, with θ measured from the anti-Sun longitude.
+  - The minimum of G is found by a grid search plus golden-section refinement, so a new eclipse grows from zero width with no jump. Each edge is bisected.
+  - In JAX, two Newton steps on top carry the implicit-function gradient.
+  - Matches a 100 000-point sampled shadow to 9e-6 (G4b), and reproduces the old circular formula to 1e-14.
+- **Mean → true longitude** via Kepler for the ECI start, now `mee.mean_to_true_longitude`.
+- **New gates:**
+  - G4b: eclipse arc above.
+  - G5c: a 3-day GTO thrust arc with eclipse vs ECI. p agrees to 0.2 %. ℓ differs by ~1°; that offset scales linearly with thrust and is the same with eclipse off, so it is the mean-vs-osculating start offset, not a model error.
+  - G6b: drag at a 250 km perigee vs ECI agrees to 0.0 %.
+  - G7: JAX vs numpy on a GTO case.
+  - G8: GEO station hold.
+- **G5a:** now measured against a converged N = 3200 reference.
+- **All of G1–G8 pass.**
+- **Side effect on the GPS results:** the cached GPS (`drag`) results were made with the old near-circular eclipse formula, so they would shift slightly if re-solved.
+
+### Results (10/10 satellites converged for every case and both starts)
+
+| | GTO start | LEO start |
+|---|---|---|
+| constant-max-thrust reference | 44.1 d, 92.3 kg, 40 rad | 100.0 d, 197.1 kg, 862 rad |
+| T_ops | 67 d | 151 d |
+| **min-fuel** (mean; range) | **73.2 kg / 66 rad** (73.2–73.3 / 65–66) | **183.0 kg / 974 rad** (176.8–184.5 / 887–1273) |
+| **knee** (min-fuel + 2 kg) | **74.5 kg / 49 rad** (74.3–75.2 / 46–50) | **183.2 kg / 853 rad** (177.8–185.6 / 833–891) |
+| **min-dose** | **112.4 kg / 30 rad** (108–118 / 30) | **219.3 kg / 786 rad** (198–232 / 782–797) |
+| full thrust, no coasting | 92.3 kg / 43 rad | 195.1 kg / 914 rad |
+| thin-shield dose (post hoc), fuel / knee / dose | 7.0e6 / 5.8e6 / 2.4e6 rad | 1.5e7 / 1.6e7 / 8.8e6 rad |
+
+All ten stations are reached to within 6e-8° of longitude in the averaged model.
+
+**Answer to "can low thrust from LEO beat GTO on radiation?": no, by a wide margin.**
+- With 5 g/cm² shielding, the GTO start takes **~26× less dose at the min-dose end** (30 vs 786 rad) and **~15× less at min-fuel**. It also uses **2–2.5× less propellant**.
+- The two fronts don't overlap anywhere (`plots/geo_compare.png`, log dose axis).
+- **Why:**
+  - A GTO spends only ~12 % of each orbit inside the inner belt, because it moves fastest at perigee.
+  - A spiral from LEO has to sit inside the belt for weeks: 47–92 days with some part of the orbit at 1000–10 000 km, against 17–31 days from GTO.
+- **Eccentricity pumping helps fuel, not dose.**
+  - Several LEO min-fuel solutions pump e to 0.33–0.36: thrusting near perigee is Oberth-efficient.
+  - LEO min-dose keeps e ≤ 0.16 and simply crosses the belt as fast as possible.
+  - A held-low perigee still puts apogee dwell inside the belt (6–24 rad/day while apogee sweeps it).
+- **With thin shielding** the outer-belt electrons dominate, so GTO's high apogee is exposed. GTO still wins, but only by ~3.6× at min-dose.
+
+**How they fly** (`plots/geo_*/histories.png`, animations):
+- **GTO min-dose** fires hard early. Perigee leaves the inner belt within ~10 days while apogee is pushed **super-synchronous (~75 000 km)**, where the 27° plane change is cheap. It then lowers apogee and circularizes, and the dose levels off at ~30 rad by day 30.
+- **GTO min-fuel** raises perigee slowly over the whole 67 days, so it keeps collecting belt dose.
+- **The full-thrust point is dominated** from GTO: the coasting front reaches 80 kg / 38 rad.
+- **LEO min-dose** spirals through the belt quickly (dose levels off by day ~45), then also goes super-synchronous for the plane change.
+- **Station longitudes:** with a common injection orbit and epoch, the ten stations differ only in target longitude, and their fronts are nearly identical. The longitude is set by sub-day changes in departure and steering.
+
+### ECI open-loop validation (one satellite per system × min-fuel / knee / min-dose)
+
+The ECI runs use J2, drag, Earth rotation and the cylindrical shadow, flown open-loop with the averaged steering. Errors are at arrival. Trim is a rough impulsive clean-up: fix a, e and i, plus a 20-day longitude drift.
+
+| | da [km] | de | di [°] | dλ [°] | trim [m/s] |
+|---|---|---|---|---|---|
+| GTO (12 runs) | −233 … +213 | ≤ 0.0075 | ≤ 0.12 | 0.2 … 85 | **10–39** (≤ 1.3 kg) |
+| LEO (11 of 12) | −402 … +1025 | ≤ 0.011 | ≤ 2.0 | 11 … 173 | **34–161** (≤ 5 kg) |
+| LEO GAGAN-83E min-dose | +737 | 0.148 | 1.43 | 180 | **383** (~12 kg), open-loop failure |
+
+- **GTO replays well:** the large longitude errors are the G5c mean-vs-osculating phase drift accumulated over 67 days, and a <1.3 kg drift orbit removes them.
+- **LEO is more sensitive**, as in the GPS case: long low-altitude legs amplify small mean-element errors through J2 and drag. One min-dose path needs closed-loop re-targeting to fly.
+
+Plots are in `plots/geo_gto/` and `plots/geo_leo/` (`pareto.png`, `histories.png`, `longitudes.png`, `tables.md`), and the comparison is `plots/geo_compare.png`.
+
+### Animations
+
+`plots/geo_{gto,leo}/anim_{fuel,knee,dose}.mp4`, rendered with `python -m mee.animate --tag geo_gto`.
+- **Earth-fixed frame**, with frames exactly one sidereal day apart. Earth rotation cancels between frames, satellites on station sit inside their station rings, and transfer orbits move only by J2 + thrust. (A 0.22-day step strobed the ellipses ~81° per frame, so it was replaced.)
+- **Panels:**
+  - perigee and apogee altitude over the dose-rate band;
+  - the **orbit-averaged thrust profile** (throttle × sunlit fraction × 0.80 N);
+  - accumulated dose.
+- **Thrust panel added to GPS too:** the GPS `drag` animations were re-rendered with it. They stay in the inertial frame, where plane drift is real J2 nodal regression (the camera azimuth also turns slowly).
+
+### Caveats specific to GEO
+
+- **Common injection and epoch** for all ten. Real hosts launched from different sites (Kourou ~6° would cut Δv) in different years, so fronts differ between stations only through longitude.
+- **Dose model:** Badavi's curve is equatorial and altitude-only. That suits these low-inclination orbits better than the 55° GPS case, but it has no electron/proton split beyond the two shield curves and no solar-cycle dependence.
+- **Optimizer:** LEO min-fuel spans 177–185 kg across identical problems, so the solutions are local optima from SLSQP with iteration caps.
+- **Thin-shield dose** is integrated along 5 g/cm²-optimal paths, not re-optimized.
 
 ## Update: drag, 200 km perigee floor, exact gradients (tag `drag`)
 
