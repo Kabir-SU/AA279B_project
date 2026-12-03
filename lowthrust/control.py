@@ -39,7 +39,7 @@ def rtn_frame(r, v):
     return radial, np.cross(normal, radial), normal
 
 
-def edelbaum_direction(state, beta, node):
+def edelbaum_direction(state, beta, node, turn=1.0):
     """ECI thrust direction for out-of-plane yaw `beta` about plane `node`.
 
     Edelbaum steering yaws out of plane by beta and reverses the normal
@@ -47,10 +47,17 @@ def edelbaum_direction(state, beta, node):
     of cancelling over a revolution. The reversal is taken on the *planned*
     node, which stays defined at zero inclination where the instantaneous
     ascending node does not.
+
+    turn : +1 to raise inclination, -1 to lower it. Algorithm 1's beta is a
+        magnitude -- it applies the sign of the change to i, not to beta --
+        and di/dt goes as cos(u) * a_N while sign(r . node) is sign(cos u),
+        so without this factor the law can only ever raise inclination. A
+        transfer to GEO, which lowers it, then rotates the plane the wrong way.
     """
     radial, tangent, normal = rtn_frame(state[:3], state[3:6])
     node_axis = np.array([np.cos(node), np.sin(node), 0.0])
-    return np.cos(beta) * tangent + np.sin(beta) * np.sign(radial @ node_axis) * normal
+    return (np.cos(beta) * tangent
+            + turn * np.sin(beta) * np.sign(radial @ node_axis) * normal)
 
 
 def edelbaum_open_loop(
@@ -76,6 +83,10 @@ def edelbaum_open_loop(
     """
     sun = (lambda t: FIXED_SUN) if sun_direction is None else sun_direction
     end = profile["t"][-1] if duration is None else duration
+    # Raise or lower the plane as the plan does; see edelbaum_direction.
+    # A profile with no inclination history keeps the old behaviour (raise).
+    inc = profile.get("i")
+    turn = -1.0 if inc is not None and inc[-1] < inc[0] else 1.0
 
     def command(t, state):
         # Only the tangent is needed here; it is the fallback direction when
@@ -93,7 +104,7 @@ def edelbaum_open_loop(
         )
         beta = np.interp(progress, profile["t"], profile["beta"])
         node = np.interp(progress, profile["t"], profile["Omega"])
-        return 1.0, edelbaum_direction(state, beta, node)
+        return 1.0, edelbaum_direction(state, beta, node, turn)
 
     return command
 

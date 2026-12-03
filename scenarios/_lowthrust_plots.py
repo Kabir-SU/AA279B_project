@@ -513,6 +513,11 @@ def run_and_plot(name, initial, target, mass_0, thrust_params, *,
     print(f"  ECI final e       : {e_f:.4f}      (target ~0)")
     print(f"  ECI final i       : {np.rad2deg(i_f):.3f}°")
 
+    # Same layout as the GPS scenarios' propagation.npz, plus the averaged
+    # solution, so animate.py can replay the flight against its plan.
+    np.savez_compressed(out_dir / "propagation.npz", times=times_eci, states=states_eci,
+                        avg_times=result.times, avg_elements=result.elements)
+
     _plot_compare(result, times_eci, states_eci, out_dir)
     _plot_eci_elements(result, times_eci, states_eci, out_dir)
 

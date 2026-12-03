@@ -60,6 +60,30 @@ def test_edelbaum_normal_component_reverses_across_the_node():
     assert abs(ahead @ normal) == pytest.approx(abs(np.sin(beta)), abs=1e-12)
 
 
+@pytest.mark.parametrize("turn", [1.0, -1.0])
+@pytest.mark.parametrize("u", [0.4, np.pi - 0.4, np.pi + 0.4, 2 * np.pi - 0.4])
+def test_edelbaum_moves_inclination_the_commanded_way(turn, u):
+    """di/dt goes as cos(u) * a_N, so its sign must be `turn` all round the orbit.
+
+    Before `turn` existed the law could only raise inclination, and a
+    transfer to GEO rotated its plane from 28.5 deg up to 58 deg.
+    """
+    state = circular_state(inc=0.5, u=u)
+    _, _, normal = rtn_frame(state[:3], state[3:6])
+    a_n = edelbaum_direction(state, 0.5, 0.0, turn) @ normal
+    assert np.sign(np.cos(u) * a_n) == turn
+
+
+def test_edelbaum_open_loop_lowers_inclination_when_the_plan_does():
+    profile = {"t": np.array([0.0, 1e5]), "beta": np.array([0.5, 0.5]),
+               "Omega": np.zeros(2), "m": np.array([500.0, 490.0]),
+               "i": np.array([0.5, 0.1])}
+    state = circular_state(inc=0.5, u=0.4)
+    _, direction = edelbaum_open_loop(profile, eclipses=False)(10.0, state)
+    _, _, normal = rtn_frame(state[:3], state[3:6])
+    assert np.cos(0.4) * (direction @ normal) < 0.0
+
+
 def flat_profile(end=1000.0, beta=0.3, node=0.0, m0=500.0, m1=450.0):
     return {
         "t": np.array([0.0, end]),
