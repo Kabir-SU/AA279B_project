@@ -157,7 +157,7 @@ def _element_directions(e, nu, E, theta, switch_softness=0.0):
     # most effective for inclination. Offsetting it does rotate the RAAN the
     # transfer arrives on, but costs inclination authority -- 60 degrees of
     # offset dropped the achieved inclination from 54.94 to 33.88. RAAN is
-    # bought with a separate phasing maneuver instead; see phasing.py.
+    # bought with a separate phasing maneuver instead; see lowthrust/phasing.py.
     swing = np.cos(theta)
     if switch_softness > 0.0:
         normal_sign = float(np.tanh(swing / switch_softness))

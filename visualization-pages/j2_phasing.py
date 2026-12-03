@@ -1,7 +1,9 @@
 """Bang-bang phasing: the law with no steering in it at all.
 
-Named j2_phasing rather than phasing so it cannot shadow the repository's own
-`phasing` module: build.py puts this directory first on sys.path.
+Named j2_phasing rather than phasing because, when it was written, a page of
+that name would have shadowed the repository's top-level `phasing` module
+(build.py puts this directory first on sys.path). That module is now
+`lowthrust.phasing`, so the clash is gone; the name is kept.
 
 Everything is read from data/phasing.json (see export_phasing.py), which is
 the six-satellite run scenarios/results.md records.
@@ -198,7 +200,7 @@ and the plan is done.</p>""",
         f"""<p>That shape &mdash; ramp, flat, ramp &mdash; is the whole
 control law, and it is why the file calls it bang-bang. The thruster is either
 fully on or fully off, and it only ever points along or against the velocity
-vector. <code>phasing.make_phasing_commands</code> is almost entirely a
+vector. <code>lowthrust.phasing.make_phasing_commands</code> is almost entirely a
 schedule: work out which leg of the trapezoid the clock is in, return
 <code>+v&#770;</code>, <code>&minus;v&#770;</code>, or zero.</p>
 <p>Note that the trapezoids are symmetric by design but not quite symmetric in
@@ -265,12 +267,12 @@ at the average altitude. The bigger the excursion, the bigger the gap &mdash;
 exactly the pattern in the table.</p>
 <p>It is a sub-1.4&deg; error on a 300&deg; manoeuvre, so for this application
 it hardly matters, and a station-keeping controller absorbs it. If it did
-matter, <code>phasing_ms.py</code> exists: a per-satellite numerical root-find
+matter, <code>lowthrust/phasing_ms.py</code> exists: a per-satellite numerical root-find
 against the real simulator, which removes the bias at the cost of actually
 having to run the simulator inside the planner.</p>
 <div class="key"><strong>One trap worth knowing about.</strong> The
 <code>constant_accel</code> option in
-<code>phasing.make_phasing_commands</code> reports <em>smaller</em> node
+<code>lowthrust.phasing.make_phasing_commands</code> reports <em>smaller</em> node
 errors, and it is not more accurate. It holds acceleration fixed while the
 mass-aware planner expects acceleration to rise as propellant burns, so plan
 and simulation disagree &mdash; and that disagreement happens to cancel part

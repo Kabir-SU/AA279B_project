@@ -19,7 +19,7 @@ The central research opportunity is **jointly controlling differential nodal dri
 | [Tracy and Manchester (2021), KS transformation](../papers/ks_low_thrust.pdf), trajectory optimization and numerical experiments | Regularized dynamics with favorable linearization; ALTRO optimization; demonstrated GTO–GEO convergence from zero-thrust initial controls | Alternative state representation to benchmark if long, eccentric transfers make refinement expensive | Demonstrations use a quadratic control/orbit-error objective, not the full deployment fuel objective. Add mass, physical-time endpoint constraints, slot targeting, and mission constraints. Reported convergence is scenario-specific. |
 | [Kim (2005), dissertation](../papers/kim-low-thrust-optimization.pdf), abstract and symmetry/homotopy development | Cascaded global/local solution strategy, continuation, and symmetry reuse across related optimal-control problems | Reuse solved transfers across nearby slots, inclinations, epochs, thrust levels, and deployment deadlines | Earth J2 preserves axial rotational symmetry, but Sun-dependent eclipse conditions break arbitrary RAAN reuse at a fixed epoch. Reused solutions need validation and often refinement. |
 | [Kluever, Edelbaum's method with Earth-shadow eclipses](../papers/kluever-edelbaum-method.pdf); and "Low-Thrust Trajectory Optimization Using Orbital Averaging and Control Parameterization", in Conway (ed.), *Spacecraft Trajectory Optimization*, Ch. 5 | Edelbaum powered arcs with eclipse-reduced duty cycle; orbital averaging with costate/control parameterization; the quasi-circular steering laws (Eqs. 5.24, 5.30) | The basis of `avg.py` and `optimize.py`, and cited by `lowthrust.planner.algorithm_1` for its powered arcs. Its Case A is the one published low-thrust result this repo reproduces (`leo_to_geo_case_a`, 204.6 d / 0.8335 against 199.0 d / 0.8392) | Quasi-circular steering does not control eccentricity — Kluever himself notes the Edelbaum solution "does not accurately predict the eccentricity history", which is exactly what the ECI validation shows (e = 0.056 against a planned 0.0001). Scalar `e` is also singular at zero, where circular-to-circular transfers live. |
-| [Sumanth R M, eclipse time for LEO small satellites](../papers/sumanth-eclipse.pdf), Eqs. (5), (7), (10)–(13) | Closed-form orbit-averaged sunlit fraction for a circular orbit under a cylindrical shadow | `lowthrust.planner.make_w_ecl`, which supplies the duty-cycle factor to the Edelbaum arcs in `algorithm_1`; the same cylindrical assumption appears in `sun.in_earth_shadow` | Averages availability over a revolution: it does not locate instantaneous eclipse entry/exit and does not model penumbra. Orbit-averaging a duty cycle is what biases the closed-form trapezoid in `phasing.py`. |
+| [Sumanth R M, eclipse time for LEO small satellites](../papers/sumanth-eclipse.pdf), Eqs. (5), (7), (10)–(13) | Closed-form orbit-averaged sunlit fraction for a circular orbit under a cylindrical shadow | `lowthrust.planner.make_w_ecl`, which supplies the duty-cycle factor to the Edelbaum arcs in `algorithm_1`; the same cylindrical assumption appears in `sun.in_earth_shadow` | Averages availability over a revolution: it does not locate instantaneous eclipse entry/exit and does not model penumbra. Orbit-averaging a duty cycle is what biases the closed-form trapezoid in `lowthrust/phasing.py`. |
 | [Morante et al. (2021), survey](../papers/morante-survew-on-low-thrust.pdf), §§2–7, 9 | Framework covering continuous/discrete decisions, direct/indirect methods, feedback, averaging, and hybrid optimal control | Justify separating constellation architecture from continuous trajectory optimization; guide later method comparisons | Background and taxonomy, not a ready deployment algorithm. |
 
 ## Why drift orbits connect these papers
@@ -197,7 +197,7 @@ Evidence for every claim is cited inline; nothing here is speculative.
 
 ### 2. Low-thrust phasing — a second, independent failure
 
-7. ~~Add a slot-targeting layer; the planner states it does not target final phase. Open-loop finishes 141 deg out, `ruggiero` 162 deg — closing a, e and i does not help the phase, and costs some of it.~~ **Done.** `phasing.plan_phase_trapezoid`, run from `gps_deployment --phase-days`. On satellite 4 the 162.31 deg error closes to **0.28 deg over 40 days for 0.182 kg** of a 500 kg vehicle.
+7. ~~Add a slot-targeting layer; the planner states it does not target final phase. Open-loop finishes 141 deg out, `ruggiero` 162 deg — closing a, e and i does not help the phase, and costs some of it.~~ **Done.** `lowthrust.phasing.plan_phase_trapezoid`, run from `gps_deployment --phase-days`. On satellite 4 the 162.31 deg error closes to **0.28 deg over 40 days for 0.182 kg** of a 500 kg vehicle.
 
    Two things make it cheap. Phase and RAAN ride the same drift-altitude
    knob, but at GPS altitude the along-track rate 1.5·n·Δa/a is ~500x the
@@ -215,13 +215,13 @@ Evidence for every claim is cited inline; nothing here is speculative.
    3.6 deg over a 40-day stage, larger than the error being corrected.
    Averaging over the last two revolutions took the residual from 3.01 deg
    to 0.28 deg.
-8. ~~Decide whether phase is closed inside the controller or by a terminal drift, the low-thrust counterpart of `impulsive.deployment.plan_phasing`.~~ **Decided for RAAN, open for slot phase.** `phasing.py` buys RAAN by a terminal differential-J2 drift, sequentially rather than inside the controller. The same trapezoid should give slot phase through the mean-motion term, which is not implemented.
+8. ~~Decide whether phase is closed inside the controller or by a terminal drift, the low-thrust counterpart of `impulsive.deployment.plan_phasing`.~~ **Decided for RAAN, open for slot phase.** `lowthrust/phasing.py` buys RAAN by a terminal differential-J2 drift, sequentially rather than inside the controller. The same trapezoid should give slot phase through the mean-motion term, which is not implemented.
 9. Note that fixing eccentricity will not move the phase error: they are separate defects bundled in one output line.
 
 ### 2b. RAAN phasing — mostly solved, one cheap fix left
 
-Merged from the `kabir` branch: `phasing.py` buys RAAN by a differential-J2
-trapezoid in semimajor axis, `phasing_ms.py` solves the same per satellite
+Merged from the `kabir` branch: `lowthrust/phasing.py` buys RAAN by a differential-J2
+trapezoid in semimajor axis, `lowthrust/phasing_ms.py` solves the same per satellite
 against the real sim (`raan_phasing --ms`).
 
 | ΔΩ | closed form, was | closed form, now | `--ms` |

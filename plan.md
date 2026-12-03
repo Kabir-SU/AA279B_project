@@ -9,7 +9,7 @@
 - Calculate thrust for each
 
 ## Ideas
-- Multiple shooting, seeded by planner input — *implemented as `phasing_ms.py`*:
+- Multiple shooting, seeded by planner input — *implemented as `lowthrust/phasing_ms.py`*:
   per-satellite 2-D root find against the real sim, warm-started from the
   closed form
 - iLQR — not attempted

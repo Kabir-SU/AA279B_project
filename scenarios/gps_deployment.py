@@ -174,7 +174,7 @@ def close_slot_phase(sats, times, states, targets, end, window):
 
     Returns (times, states) for the stage, continuing from `states[..., -1]`.
     """
-    from phasing import make_phasing_commands, plan_phase_trapezoid
+    from lowthrust.phasing import make_phasing_commands, plan_phase_trapezoid
 
     _, u_rate = target_rates()
     n_target = np.sqrt(MU_EARTH / GPS_A**3)

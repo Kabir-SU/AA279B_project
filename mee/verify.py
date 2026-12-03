@@ -7,7 +7,7 @@ import numpy as np
 
 from constants import MU_EARTH, R_EARTH, J2, DAY_TO_SEC
 from astro import wrap_to_pi
-from phasing import j2_omega_dot, f_sun_for_orbit
+from lowthrust.phasing import j2_omega_dot, f_sun_for_orbit
 from avg import propagate_averaged
 from sim import Satellite, Simulator, Thruster
 from mee import mee, averaged as av, environment as env
