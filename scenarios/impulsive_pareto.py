@@ -148,7 +148,7 @@ def slot_phasing_cost(arrival, tof_max):
 
 def sweep(deadlines):
     print(
-        f"{PLANES * PER_PLANE} satellites, 300 km / "
+        f"{PLANES * PER_PLANE} satellites, {PARKING_A - R_EARTH:.0f} km / "
         f"{np.rad2deg(PARKING_I):.1f} deg parking -> GPS Walker 24/6/1\n"
         f"Each vehicle {WET_MASS:.0f} kg wet, Isp {ISP:.0f} s, stage inert "
         f"fraction {INERT_FRACTION:.2f} of propellant.\n"
@@ -218,14 +218,83 @@ def sweep(deadlines):
     return rows
 
 
+def configure(parking_alt, parking_inc_deg, wet_mass):
+    """Point the sweep at another parking orbit and vehicle (module constants)."""
+    global PARKING_A, PARKING_I, WET_MASS
+    PARKING_A = R_EARTH + parking_alt
+    PARKING_I = np.deg2rad(parking_inc_deg)
+    WET_MASS = wet_mass
+
+
+def plot_fronts(deadlines, path=None):
+    """Delta-v per satellite against deadline, for two parking orbits.
+
+    The Cape rideshare start (300 km, 28.5 deg, this module's own case) and
+    the presentation scenario's start (500 km, 55 deg, 1200 kg). Even the
+    second needs a plane change for every plane but one, because the GPS
+    planes are 60 deg apart in RAAN, so its front has the same shape.
+    """
+    from pathlib import Path
+
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    cases = [("Cape rideshare: 300 km, 28.5°", 300.0, 28.5, 1630.0, "#53565a"),
+             ("the scenario: 500 km, 55°", 500.0, 55.0, 1200.0, "#8c1515")]
+    fig, ax = plt.subplots(figsize=(11, 6.2), dpi=144)
+    for label, alt, inc, wet, colour in cases:
+        configure(alt, inc, wet)
+        rows = sweep(deadlines)
+        d = np.array([r[0] for r in rows])
+        mean = np.array([r[1] / (PLANES * PER_PLANE) for r in rows])
+        # The worst satellite sizes the vehicle, so it is the line the ceiling
+        # applies to; the mean is what the constellation spends on average.
+        worst = np.array([r[4].delta_v for r in rows])
+        flyable = np.array([r[4].feasible for r in rows])
+        ax.plot(d, worst, "-", color=colour, lw=2.4, label=f"{label}: worst satellite")
+        ax.plot(d[flyable], worst[flyable], "o", color=colour, ms=5)
+        ax.plot(d[~flyable], worst[~flyable], "x", color=colour, ms=8, mew=2)
+        ax.plot(d, mean, "--", color=colour, lw=1.2, alpha=0.8, label=f"{label}: mean")
+        ax.annotate(f"{worst[-1]:.2f} km/s", (d[-1], worst[-1]), textcoords="offset points",
+                    xytext=(6, 0), va="center", fontsize=10, color=colour)
+    ax.axhline(max_stage_delta_v(ISP), color="#53565a", lw=1, ls=":")
+    ax.text(deadlines[-1], max_stage_delta_v(ISP), "single-stage ceiling, Isp 320 s",
+            ha="right", va="bottom", fontsize=10, color="#53565a")
+    ax.set_xscale("log")
+    ax.set_xlabel("deployment deadline [days]", fontsize=12)
+    ax.set_ylabel("Δv per satellite [km/s]", fontsize=12)
+    ax.set_title("Impulsive Walker 24/6/1 deployment: a tighter deadline buys plane "
+                 "changes with Δv", fontsize=13)
+    ax.grid(alpha=0.3, which="both")
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    ax.plot([], [], "x", color="#53565a", ms=8, mew=2,
+            label="worst satellite above the ceiling: cannot fly at any size")
+    ax.legend(fontsize=10, frameon=False, loc="lower left")
+    fig.tight_layout()
+    out = Path(path) if path else Path(__file__).parent / "plots" / "impulsive_pareto" / "pareto.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, bbox_inches="tight")
+    plt.close(fig)
+    configure(300.0, 28.5, 1630.0)          # leave the module as it was found
+    print(f"wrote {out}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--deadlines", type=float, nargs="+",
         default=[1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 60],
     )
+    parser.add_argument("--plot", action="store_true",
+                        help="Sweep the Cape case and the scenario's 500 km / 55 deg start, "
+                             "and plot both fronts.")
     args = parser.parse_args()
-    sweep(args.deadlines)
+    if args.plot:
+        plot_fronts(args.deadlines)
+    else:
+        sweep(args.deadlines)
 
 
 if __name__ == "__main__":

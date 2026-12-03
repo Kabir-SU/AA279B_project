@@ -172,7 +172,7 @@ def run_constellation(days=170.0, samples=3000, workers=10):
 PAIR_DIR = Path(__file__).parent / "plots" / "gps_mee_compare"
 
 
-def edelbaum_plan():
+def edelbaum_plan(eclipse=True):
     """Algorithm 1 on the MEE GPS setup, with eclipse. Coplanar: 55 deg to 55 deg."""
     from constants import LEO_RHO_0, LEO_SCALE_HEIGHT
     from lowthrust.planner import algorithm_1, make_w_ecl
@@ -180,7 +180,8 @@ def edelbaum_plan():
     sun = lambda t: sun_direction_eci(C.JD0 + t / DAY_TO_SEC)
     return algorithm_1(0.0, R_EARTH + C.PARK_ALT, C.A_GPS, C.INC, C.INC, C.RAAN0, C.M0,
                        C.SC.isp_s, C.SC.thrust_N, LEO_RHO_0, LEO_SCALE_HEIGHT, C.CD,
-                       C.AREA * 1e-6, 400, make_w_ecl(sun), return_details=True)
+                       C.AREA * 1e-6, 400, make_w_ecl(sun) if eclipse else (lambda *_: 1.0),
+                       return_details=True)
 
 
 def _fly_law(args):
@@ -310,8 +311,173 @@ def plot_budget(path=None):
     print(f"wrote {path}")
 
 
+def plot_crossover(path=None, days_max=250.0):
+    """Wet mass against deadline, impulsive vs electric, at equal delivered payload.
+
+    The `branch_comparison` sizing model on this scenario's orbits: electric
+    delta-v is Edelbaum's (fixed by the orbit change, not the clock), and the
+    thruster is sized to meet each deadline, so a tighter deadline buys more
+    power-system mass -- until, below a floor, no vehicle of any size closes.
+    Thrust runs only in sunlight, at the duty cycle Algorithm 1 implies for
+    this orbit. The payload is the one the scenario's own 1200 kg, 20 kW bus
+    delivers, so the electric curve passes through that vehicle.
+    """
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from scenarios.branch_comparison import electric_vehicle, impulsive_vehicle
+    from sizing import ELECTRIC_SPECIFIC_MASS, XENON_TANK_FRACTION, jet_power
+    from transfers import hohmann_split
+
+    dv_e, t_ecl, _dn, prof = edelbaum_plan()
+    _dv, t_sun, _dn, _p = edelbaum_plan(eclipse=False)
+    duty = t_sun / t_ecl
+    prop = C.M0 - prof["m"][-1]
+    power_kw = jet_power(C.SC.thrust_N, C.SC.isp_s, 0.65) / 1000.0
+    payload = C.M0 - prop - ELECTRIC_SPECIFIC_MASS * power_kw - XENON_TANK_FRACTION * prop
+    dv_i = hohmann_split(R_EARTH + C.PARK_ALT, C.A_GPS, 0.0).total_dv
+    imp_wet = impulsive_vehicle(payload, dv_i, isp=IMPULSIVE_ISP).wet
+
+    days = np.arange(1.0, days_max + 0.25, 0.25)
+
+    def curve(alpha):
+        out = [electric_vehicle(payload, dv_e, d * duty, isp=C.SC.isp_s, eta=0.65, alpha=alpha)
+               for d in days]
+        return np.array([np.nan if v is None else v[0] for v in out])
+
+    mid, lo, hi = curve(ELECTRIC_SPECIFIC_MASS), curve(10.0), curve(30.0)
+    floor = days[np.flatnonzero(np.isfinite(mid))[0]]
+    cross = days[np.flatnonzero(mid < imp_wet)[0]]
+
+    fig, ax = plt.subplots(figsize=(11, 6.2), dpi=144)
+    top = 3.0 * imp_wet
+    ax.axvspan(0, floor, color="#53565a", alpha=0.12, lw=0)
+    ax.axvspan(floor, cross, color="#53565a", alpha=0.05, lw=0)
+    ax.fill_between(days, lo, np.where(np.isfinite(hi), hi, top), color="#8c1515", alpha=0.12,
+                    lw=0, label="electric, 10–30 kg/kW power chain")
+    ax.plot(days, mid, color="#8c1515", lw=2.6, label="electric, 20 kg/kW")
+    ax.axhline(imp_wet, color="#53565a", lw=2.6,
+               label=f"impulsive Hohmann, Isp {IMPULSIVE_ISP:.0f} s (3 hours)")
+    ax.plot([t_ecl / DAY_TO_SEC], [C.M0], "o", color="#8c1515", ms=9, mec="k",
+            label=f"the scenario's bus: {C.M0:.0f} kg, {power_kw:.0f} kW")
+    # The two left-hand bands are narrow, so their labels run vertically, low
+    # down, under the electric curve and the impulsive line.
+    ax.text(floor / 2, 0.165 * top, "low thrust infeasible", ha="center", va="center",
+            rotation=90, fontsize=11)
+    ax.text((floor + cross) / 2, 0.165 * top, "impulsive lighter", ha="center", va="center",
+            rotation=90, fontsize=11)
+    ax.text(0.5 * (cross + days_max), 0.92 * top, "low thrust lighter", ha="center", va="top",
+            fontsize=11)
+    ax.axvline(floor, color="#53565a", lw=0.8, ls=":")
+    ax.axvline(cross, color="#53565a", lw=0.8, ls=":")
+    ax.set_xlim(0, days_max); ax.set_ylim(0, top)
+    ax.set_xlabel("deadline [days]", fontsize=12)
+    ax.set_ylabel(f"wet mass per satellite [kg], {payload:.0f} kg delivered", fontsize=12)
+    ax.set_title(f"500 km, 55° → GPS: below {floor:.0f} days low thrust is infeasible; "
+                 f"beyond {cross:.0f} days it wins", fontsize=13)
+    ax.grid(alpha=0.3)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    ax.legend(fontsize=10, loc="center right", frameon=False)
+    fig.tight_layout()
+    path = path or PAIR_DIR / "crossover.png"
+    PAIR_DIR.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, bbox_inches="tight")
+    plt.close(fig)
+    k240 = np.argmin(abs(days - 240.0))
+    print(f"payload {payload:.0f} kg; electric dv {dv_e * 1000:.0f} m/s, impulsive {dv_i * 1000:.0f} m/s; "
+          f"sunlit duty {duty:.3f}")
+    print(f"impulsive wet {imp_wet:.0f} kg (flat); electric floor {floor:.1f} d; crossover {cross:.1f} d; "
+          f"at 240 d electric {mid[k240]:.0f} kg ({imp_wet / mid[k240]:.2f}x lighter)")
+    print(f"wrote {path}")
+
+
+# ---------------------------------------------------------------------------
+# Orbital elements over time: Edelbaum open loop vs Ruggiero vs the slot
+# ---------------------------------------------------------------------------
+
+def plot_elements(path=None):
+    """Element histories of the `--pair` runs against slot (0,0)'s orbit.
+
+    The target is the one `animate.py gps_compare` draws: GPS radius, circular,
+    55 deg, its node regressing at the GPS J2 rate from the plane the planned
+    transfer arrives in.
+    """
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from lowthrust.phasing import j2_omega_dot
+
+    _dv, t_arr, _dn, prof = edelbaum_plan()
+    rate = j2_omega_dot(C.A_GPS, 0.0, C.INC)
+    target_raan = lambda t: prof["Omega"][-1] + rate * (t - t_arr)
+
+    runs = []
+    for law, label, colour in (("edelbaum", "Edelbaum, flown open loop", "#53565a"),
+                               ("ruggiero", "Ruggiero, flown with feedback", "#8c1515")):
+        z = np.load(PAIR_DIR / f"{law}.npz")
+        t, s = z["times"], z["states"][0]
+        el = np.array([cart_to_coe(s[:3, k], s[3:6, k], MU_EARTH) for k in range(t.size)])
+        node_err = np.rad2deg(np.angle(np.exp(1j * (el[:, 3] - target_raan(t)))))
+        runs.append({"t": t / DAY_TO_SEC, "alt": el[:, 0] - R_EARTH, "e": el[:, 1],
+                     "inc": np.rad2deg(el[:, 2]), "raan": np.rad2deg(np.unwrap(el[:, 3])),
+                     "node_err": node_err, "used": C.M0 - s[6], "label": label,
+                     "colour": colour})
+    t_end = max(r["t"][-1] for r in runs)
+    tt = np.linspace(0.0, t_end * DAY_TO_SEC, 400)
+    target = {"t": tt / DAY_TO_SEC, "alt": np.full(tt.size, C.A_GPS - R_EARTH),
+              "inc": np.full(tt.size, np.rad2deg(C.INC)),
+              "raan": np.rad2deg(np.unwrap(target_raan(tt))), "node_err": np.zeros(tt.size)}
+
+    panels = [("alt", "semimajor-axis altitude [km]", "altitude"),
+              ("e", "e", "eccentricity: open loop drifts, feedback holds"),
+              ("inc", "inclination [deg]", "inclination"),
+              ("raan", "RAAN [deg]", "node: the target plane regresses under J2"),
+              ("node_err", "RAAN − target [deg]", "plane error: feedback falls behind"),
+              ("used", "propellant used [kg]", "propellant")]
+    fig, axes = plt.subplots(2, 3, figsize=(15, 8), dpi=144, sharex=True)
+    for ax, (key, ylabel, title) in zip(axes.flat, panels):
+        if key in target:
+            ax.plot(target["t"], target[key], "--", color="#007c92", lw=1.8,
+                    label="target: slot (0,0) orbit")
+        for r in runs:
+            ax.plot(r["t"], r[key], color=r["colour"], lw=1.6, label=r["label"])
+        if key == "e":
+            ax.set_yscale("log")
+            ax.set_ylim(1e-5, 1.0)
+        ax.set_title(title, fontsize=12)
+        ax.set_ylabel(ylabel, fontsize=11)
+        ax.set_xlim(0, t_end)
+        ax.minorticks_on()
+        ax.grid(which="major", alpha=0.5)
+        ax.grid(which="minor", alpha=0.2, lw=0.5)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+    for ax in axes[1]:
+        ax.set_xlabel("t [days]", fontsize=11)
+    handles, labels = axes.flat[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=3, fontsize=11, frameon=False)
+    fig.suptitle(f"500 km, 55° → GPS slot (0,0), one {C.M0:.0f} kg satellite: "
+                 f"Edelbaum vs Ruggiero, flown", fontsize=14)
+    fig.tight_layout(rect=(0, 0.05, 1, 0.96))
+    path = path or PAIR_DIR / "elements.png"
+    fig.savefig(path, bbox_inches="tight")
+    plt.close(fig)
+    for r in runs:
+        print(f"  {r['label']:30} day {r['t'][-1]:6.1f}: alt {r['alt'][-1]:8.0f} km, "
+              f"e {r['e'][-1]:.4f}, i {r['inc'][-1]:.3f} deg, node err {r['node_err'][-1]:+.1f} deg, "
+              f"{r['used'][-1]:.1f} kg")
+    print(f"wrote {path}")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--crossover", action="store_true",
+                        help="Plot wet mass against deadline, impulsive vs electric.")
+    parser.add_argument("--elements", action="store_true",
+                        help="Plot element histories of the --pair runs against the slot.")
     parser.add_argument("--budget", action="store_true",
                         help="Plot delta-v and propellant for every method on the scenario.")
     parser.add_argument("--pair", action="store_true",
@@ -322,8 +488,12 @@ if __name__ == "__main__":
     parser.add_argument("--constellation", action="store_true",
                         help="Fly all 24 slots, each after its first-order LEO wait.")
     args = parser.parse_args()
-    if args.budget:
+    if args.crossover:
+        plot_crossover()
+    elif args.budget:
         plot_budget()
+    elif args.elements:
+        plot_elements()
     elif args.pair:
         run_pair(days=args.days or 120.0)
     elif args.constellation:
