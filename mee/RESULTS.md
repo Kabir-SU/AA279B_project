@@ -5,6 +5,65 @@ Branch `mee-averaging`, local only, not pushed. Sections, newest first:
 2. **GPS Walker with drag** (tag `drag`), the current GPS result.
 3. The overnight no-drag GPS run (tag `base`), kept as the baseline.
 
+## Post-hoc solar-array degradation (all GPS and GEO cases, no re-optimization)
+
+[degradation.py](degradation.py) re-evaluates every saved trajectory to quantify what the constant-power assumption leaves out. It runs `python -m mee.degradation`, takes ~10 s for 132 trajectories, and writes `plots/degradation.png` and `plots/degradation.md`. The trajectories covered are GPS `drag`, GEO from GTO and GEO from LEO, each at min-fuel, knee and min-dose.
+
+### Method
+
+- **Environment:** AE8MAX electrons and AP8MIN protons, from IRBEM, the library SpacePy 0.7.0 bundles.
+  - Called directly through ctypes, in batches.
+  - Positions are taken uniformly in time around each orbit, once per day, from the saved mean elements. They are rotated to Earth-fixed coordinates with GMST, so latitude and the South Atlantic Anomaly enter. The optimizer's Badavi curve is altitude-only.
+- **Cell:** triple-junction InGaP/GaAs/Ge with a 6 mil (152 µm) cover glass, plus a 30 mil SiO₂-equivalent rear substrate.
+- **Shielding:** an isotropic flux slowed down through the slabs in the continuous-slowing-down approximation.
+- **Damage:** the NRL displacement damage dose method (Walters et al., NASA/CP-2007-214494):
+  - D_d = ∫φ_p·NIEL_p dE + R_ep ∫φ_e·NIEL_e·(NIEL_e/NIEL_e(1 MeV))^(n−1) dE
+  - P/P₀ = 1 − C·log₁₀(1 + D_d/D_x)
+  - Published 3J constants: C = 0.199, D_x = 1.2e9 MeV/g, n = 1.8, R_ep = 0.17.
+  - GaAs NIEL digitized from Messenger et al. (same volume, Fig. 2).
+- **Benchmark** (the paper's own case: 5093 km, 57°, 1 yr, 12 mil):
+  - Protons: D_d 4.0e10 MeV/g, against SAVANT 3.3e10 and MULASSIS 3.8e10.
+  - Electrons came out 1.8–2× low, almost certainly from the NIEL shape near the 0.25 MeV threshold. A single calibration factor κ_e = 1.9 fixes it.
+  - With it, a 15-yr GEO array ends at P/P₀ = 0.90 and a 12-yr GPS array at 0.84; both are typical.
+- **Expected accuracy:** ~2× in absolute D_d. Comparisons between trajectories are much tighter.
+
+### Results
+
+| deployment | case | P/P₀ at arrival: mean (worst) | impulse assumed but not delivered: mean (max) | D_d in on-station years | proton share | optimizer's 5 g/cm² TID |
+|---|---|---|---|---|---|---|
+| GPS (LEO 500 km) | min-fuel | 0.873 (0.858) | 6.8 % (7.6 %) | 8.0 yr | 97 % | 1064 rad |
+| GPS | knee | 0.875 (0.859) | 6.5 % (7.3 %) | 7.8 yr | 97 % | 942 rad |
+| GPS | min-dose | 0.872 (0.845) | 5.5 % (7.3 %) | 8.1 yr | 98 % | 788 rad |
+| GEO from GTO | min-fuel | 0.926 (0.925) | 5.2 % (5.3 %) | 9.5 yr | 95 % | 66 rad |
+| GEO from GTO | knee | 0.939 (0.937) | 4.3 % (4.4 %) | 7.2 yr | 94 % | 49 rad |
+| GEO from GTO | min-dose | **0.973** (0.971) | **2.3 %** (2.4 %) | 2.6 yr | 95 % | 30 rad |
+| GEO from LEO | min-fuel | **0.836** (0.814) | **10.4 %** (11.6 %) | 40 yr | 98 % | 974 rad |
+| GEO from LEO | knee | 0.840 (0.818) | 10.0 % (10.8 %) | 38 yr | 97 % | 853 rad |
+| GEO from LEO | min-dose | 0.863 (0.858) | 9.1 % (9.4 %) | 28 yr | 98 % | 786 rad |
+
+"Impulse assumed but not delivered" is ∫duty·(1 − P/P₀) dt / ∫duty dt: the part of the planned thrust a degrading array could not have produced, if thrust scales with power. Recovering it takes ~1–9 more full-thrust days (`degradation.md`).
+
+### What this says about the optimizer's model
+
+1. **The transfer is a major part of the array's life budget.**
+   - GPS arrays lose ~13 % of power during the transfer, the equivalent of ~8 of their 12 design years on station.
+   - From LEO to GEO, the transfer alone (14–16 %) uses more than a whole 15-year GEO mission (~10 %).
+   - From GTO it uses 3–10 years' worth, depending on the case.
+2. **The constant-power assumption is off by 2–12 % in delivered impulse.** This holds only if the array has at least that much power margin over the thruster's input; many EP buses size arrays for end of life, which would absorb it. Without that margin, every solution arrives late. The worst cases are LEO→GEO (~10 %) and GPS (5.5–7.6 %).
+3. **Minimizing the Badavi 5 g/cm² dose is a poor proxy for array damage.** Array damage is 94–98 % from protons in every case.
+   - **From GTO** the two agree: min-dose also minimizes array damage (0.973 vs 0.926).
+   - **For GPS** min-dose cuts TID by 26 % but does nothing for the arrays (0.872 vs 0.873). The likely reason: 18 mm of Al only passes protons above ~50 MeV, while a 6 mil cover lets through the 4–30 MeV protons that do the most displacement damage. Those soft protons still populate the ~12 000 km region where the min-dose path parks, even though the Badavi curve shows a low-dose gap there.
+   - **From LEO** min-dose helps only modestly (0.863 vs 0.836).
+4. **The conclusions that still hold:** GTO beats LEO for GEO on arrays too (0.93–0.97 vs 0.84–0.86). The knee remains almost free.
+5. **What a dose-aware optimizer should minimize** depends on the requirement. For arrays, it should minimize D_d with a thin-cover NIEL weighting, or couple P(D_d) into the available thrust. The same state-and-quadrature machinery would take either without structural changes, but that would mean re-running the optimizer, which this section deliberately does not.
+
+**Caveats:**
+- AE8/AP8 are static, older-generation models (no AE9/AP9).
+- Shielding uses continuous slowing-down with no electron scattering, and the NIEL is digitized by hand.
+- Electrons are calibrated to one benchmark (κ_e = 1.9). They are only 2–6 % of damage in these cases, so this barely matters for the transfers.
+- A single cell technology and cover thickness. A 12 mil cover would roughly halve the proton damage.
+- Positions come from mean elements.
+
 ## SBAS GEO deployment: GTO start vs LEO start (tags `geo_gto`, `geo_leo`)
 
 ### Setup
