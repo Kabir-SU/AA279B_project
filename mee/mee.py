@@ -87,6 +87,18 @@ def true_to_mean_longitude(f, g, L):
     return L + dE - e * np.sin(E)
 
 
+def mean_to_true_longitude(f, g, ell):
+    """Inverse of true_to_mean_longitude (Kepler's equation, valid to e ~ 0.95)."""
+    e = np.hypot(f, g)
+    lp = np.arctan2(g, f)
+    M = np.asarray(ell - lp, dtype=float)
+    E = M + e * np.sin(M)
+    for _ in range(30):
+        E = E - (E - e * np.sin(E) - M) / (1.0 - e * np.cos(E))
+    nu = 2.0 * np.arctan2(np.sqrt(1 + e) * np.sin(E / 2), np.sqrt(1 - e) * np.cos(E / 2))
+    return nu + lp
+
+
 def gve(p, f, g, h, k, L, mu=MU_EARTH):
     """Gauss matrix, shape (..., 7, 3), columns = (radial, transverse, normal).
 

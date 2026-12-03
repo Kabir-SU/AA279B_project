@@ -51,19 +51,25 @@ def illumination(r_sc, r_sun):
 
 
 def sunlit_arc(p, f, g, h, k, sun_hat):
-    """Sunlit arc of a near-circular orbit in true longitude: (start, length).
+    """Sunlit arc of the orbit in true longitude: (start, length), exact for the
+    cylindrical shadow on an ELLIPSE (needed for GTO, e ~ 0.73).
 
     Why not sample Shannon's Eq. 25 logistic: with c_s ~ 290/rad it is a step
     at the resolution of a 120-point grid; the sampled duty jumps whenever an
     edge crosses a node, which is not smooth in time or in the decision
     variables and was measured to cause tens of degrees of mean-longitude
-    error over a LEO->MEO spiral. Grid-cell overlap weights fix the bias but
-    still kink at every node crossing. So the thrust integral is taken over
-    the sunlit arc itself (Gauss-Legendre in averaged.rhs), with edges from
-    the analytic cylindrical shadow: centre at the in-plane anti-Sun
-    longitude L_c, half-width phi, cos(phi) = sqrt(1 - (R/r)^2)/cos(beta),
-    r evaluated at L_c. The cylinder edge is the point-Sun (mid-penumbra)
-    edge, i.e. the Eq. 25 logistic midpoint with c_t = 0.
+    error over a LEO->MEO spiral. So the thrust integral is taken over the
+    sunlit arc itself (Gauss-Legendre in averaged.rhs), with analytic edges.
+
+    With theta measured from the in-plane anti-Sun longitude L_c and beta the
+    Sun's elevation above the orbit plane, a point is in shadow iff
+        G(theta) = r(L_c + theta) sqrt(1 - cos^2(beta) cos^2(theta)) - R < 0,
+    |theta| < pi/2 (the anti-Sun half). G > 0 at theta = +-pi/2. The minimum
+    of G is located on a coarse grid; one root is bisected on each side (one
+    shadow arc per orbit; true whenever eclipses exist at these geometries).
+    The circular limit is the symmetric half-width cos(phi) = sqrt(1 -
+    (R/r)^2)/cos(beta) used before. The cylinder edge is the point-Sun
+    (mid-penumbra) edge, i.e. the Eq. 25 logistic midpoint with c_t = 0.
 
     p..k : (B, 1);  sun_hat : (B, 3).  Returns start (B,), length (B,) [rad].
     """
@@ -72,12 +78,39 @@ def sunlit_arc(p, f, g, h, k, sun_hat):
     gh = np.concatenate([2 * h * k, 1 + k * k - h * h, 2 * h], axis=1) / s2
     wh = np.concatenate([2 * k, -2 * h, 1 - h * h - k * k], axis=1) / s2
     sin_b = np.sum(sun_hat * wh, axis=1)
-    cos_b = np.sqrt(np.maximum(1.0 - sin_b * sin_b, 1e-300))
-    L_c = np.arctan2(-np.sum(sun_hat * gh, axis=1), -np.sum(sun_hat * fh, axis=1))
-    r_c = p[:, 0] / (1.0 + f[:, 0] * np.cos(L_c) + g[:, 0] * np.sin(L_c))
-    c = np.sqrt(np.maximum(1.0 - (R_EARTH / r_c) ** 2, 0.0)) / cos_b
-    phi = np.arccos(np.minimum(c, 1.0))                     # 0 when no eclipse
-    return L_c + phi, 2.0 * np.pi - 2.0 * phi
+    cb2 = np.maximum(1.0 - sin_b * sin_b, 0.0)[:, None]
+    L_c = np.arctan2(-np.sum(sun_hat * gh, axis=1), -np.sum(sun_hat * fh, axis=1))[:, None]
+
+    def G(th):
+        L = L_c + th
+        r = p / (1.0 + f * np.cos(L) + g * np.sin(L))
+        return r * np.sqrt(1.0 - cb2 * np.cos(th) ** 2) - R_EARTH
+
+    grid = np.linspace(-0.5 * np.pi, 0.5 * np.pi, 65)[None, :]
+    Gg = G(grid)
+    i = np.clip(np.argmin(Gg, axis=1), 1, grid.size - 2)
+    # golden-section refinement of the minimum inside the bracketing cells, so a
+    # newborn eclipse narrower than a grid cell is detected (no width jump)
+    lo, hi = grid[0, i - 1][:, None], grid[0, i + 1][:, None]
+    gr = 0.5 * (np.sqrt(5.0) - 1.0)
+    for _ in range(40):
+        x1, x2 = hi - gr * (hi - lo), lo + gr * (hi - lo)
+        left = G(x1) < G(x2)
+        lo, hi = np.where(left, lo, x1), np.where(left, x2, hi)
+    th_m = 0.5 * (lo + hi)
+    ecl = G(th_m)[:, 0] < 0.0
+
+    def bisect(lo, hi, rising):                      # root of G between lo and hi
+        for _ in range(45):
+            mid = 0.5 * (lo + hi)
+            neg = G(mid) < 0.0
+            lo, hi = np.where(neg == rising, mid, lo), np.where(neg == rising, hi, mid)
+        return 0.5 * (lo + hi)
+
+    th_r = bisect(th_m, np.full_like(th_m, 0.5 * np.pi), True)[:, 0]    # shadow exit
+    th_l = bisect(np.full_like(th_m, -0.5 * np.pi), th_m, False)[:, 0]  # shadow entry
+    width = np.where(ecl, th_r - th_l, 0.0)
+    return L_c[:, 0] + np.where(ecl, th_r, 0.0), 2.0 * np.pi - width
 
 
 # ---- Badavi Fig. 11 digitization: (altitude km, rad(Si)/day) --------------

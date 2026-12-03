@@ -75,18 +75,58 @@ def gve(p, f, g, h, k, L):
 
 
 def sunlit_arc(p, f, g, h, k, s):
+    """Exact cylindrical-shadow sunlit arc on an ellipse (see
+    environment.sunlit_arc). Edges are bisected without gradients, then two
+    Newton steps on G(theta) carry the implicit-function derivative."""
     s2 = 1.0 + h * h + k * k
     fh = jnp.stack([1 - k * k + h * h, 2 * h * k, -2 * k]) / s2
     gh = jnp.stack([2 * h * k, 1 + k * k - h * h, 2 * h]) / s2
     wh = jnp.stack([2 * k, -2 * h, 1 - h * h - k * k]) / s2
     sin_b = s @ wh
-    cos_b = jnp.sqrt(jnp.maximum(1.0 - sin_b * sin_b, 1e-300))
+    cb2 = jnp.maximum(1.0 - sin_b * sin_b, 0.0)
     L_c = jnp.arctan2(-(s @ gh), -(s @ fh))
-    r_c = p / (1.0 + f * jnp.cos(L_c) + g * jnp.sin(L_c))
-    c = jnp.sqrt(jnp.maximum(1.0 - (R_EARTH / r_c) ** 2, 0.0)) / cos_b
-    ecl = c < 1.0 - 1e-12                                 # safe arccos: no NaN gradient
-    phi = jnp.where(ecl, jnp.arccos(jnp.where(ecl, c, 0.5)), 0.0)
-    return L_c + phi, 2.0 * jnp.pi - 2.0 * phi
+
+    def G(th):
+        L = L_c + th
+        r = p / (1.0 + f * jnp.cos(L) + g * jnp.sin(L))
+        return r * jnp.sqrt(jnp.maximum(1.0 - cb2 * jnp.cos(th) ** 2, 1e-30)) - R_EARTH
+
+    grid = jnp.linspace(-0.5 * jnp.pi, 0.5 * jnp.pi, 65)
+    Gs = lambda th: jax.lax.stop_gradient(G(th))
+    i = jnp.clip(jnp.argmin(Gs(grid)), 1, grid.size - 2)
+    gr = 0.5 * (jnp.sqrt(5.0) - 1.0)
+
+    def golden(_, c):                                    # refine the minimum (detection only)
+        lo, hi = c
+        x1, x2 = hi - gr * (hi - lo), lo + gr * (hi - lo)
+        left = Gs(x1) < Gs(x2)
+        return jnp.where(left, lo, x1), jnp.where(left, x2, hi)
+    lo, hi = jax.lax.fori_loop(0, 40, golden, (grid[i - 1], grid[i + 1]))
+    th_m = 0.5 * (lo + hi)
+    ecl = Gs(th_m) < 0.0
+
+    def bisect(lo, hi, rising):
+        def body(_, c):
+            lo, hi = c
+            mid = 0.5 * (lo + hi)
+            move_lo = (Gs(mid) < 0.0) == rising
+            return jnp.where(move_lo, mid, lo), jnp.where(move_lo, hi, mid)
+        lo, hi = jax.lax.fori_loop(0, 45, body, (lo, hi))
+        return 0.5 * (lo + hi)
+
+    dG = jax.grad(G)
+
+    def newton(th):
+        th = jnp.where(ecl, th, 0.3)                     # safe point when there is no root
+        for _ in range(2):
+            d = dG(th)
+            th = th - G(th) / jnp.where(jnp.abs(d) > 1e-12, d, 1.0)
+        return th
+
+    th_r = newton(bisect(th_m, 0.5 * jnp.pi, True))
+    th_l = newton(bisect(-0.5 * jnp.pi, th_m, False))
+    width = jnp.where(ecl, th_r - th_l, 0.0)
+    return L_c + jnp.where(ecl, th_r, 0.0), 2.0 * jnp.pi - width
 
 
 def j2_rates(p, f, g, h, k):

@@ -1,6 +1,8 @@
-"""Overnight campaign: min-fuel / min-dose / Pareto for all 24 GPS-like slots.
+"""Campaigns: min-fuel / min-dose / Pareto for the 24 GPS-like slots, or for
+the 10 SBAS GEO slots (mee/geo.py) from GTO or LEO.
 
-    python -m mee.campaign                 # all planes, all stages (resumable)
+    python -m mee.campaign                 # GPS: all planes, all stages (resumable)
+    python -m mee.campaign --scenario geo --injection gto --tag geo_gto --workers 10
     python -m mee.campaign --planes 3      # subset
     python -m mee.campaign --tops-extra 60 --tag tops+60   # T_ops sensitivity
     python -m mee.campaign --shield thin --tag thin        # thin-shell dose curve
@@ -22,13 +24,14 @@ import numpy as np
 
 from constants import DAY_TO_SEC
 from astro import wrap_to_pi
-from mee import averaged as av, nlp, constellation as C
+from mee import averaged as av, nlp, constellation as C, geo
 
 ROOT = Path(__file__).parent / "results"
 N_EPS = 6
 OUT = ROOT / "base"
 SHIELD = "5gcm2"
 SC = C.SC
+Y0 = C.y_parking()                  # injection state at t = 0 (GPS: shared parking orbit)
 
 
 def log(msg):
@@ -88,7 +91,7 @@ def ref_state_at(ref, t_ops):
 
 
 def problem(targets, t_ops, name, objective="fuel", use_eta=False, dose_max=None, meta=None):
-    return nlp.Problem(y0=C.y_parking(), sc=SC, cfg=cfg(use_eta), targets=targets,
+    return nlp.Problem(y0=Y0, sc=SC, cfg=cfg(use_eta), targets=targets,
                        objective=objective, t_end=t_ops, dose_max=dose_max, name=name,
                        meta=meta or {})
 
@@ -200,7 +203,18 @@ def solve_slot(j, k, ref, t_ops, ref_end, plane_raw=None, branch=0):
         z_fuel = shifted(p5, plane_raw["fuel"])
     raw = run(p5, z_fuel)
     out["fuel"] = polish(p5, raw, tgt)
-    z_prev, d_prev = raw["z"], out["fuel"]["dose"]
+    out.update(pareto_chain(p5, raw, out["fuel"], tgt, tag,
+                            base=plane_raw, shift=None if plane_raw is None else shifted))
+    return out
+
+
+def pareto_chain(p5, raw_fuel, fuel, tgt, tag, base=None, shift=None):
+    """Epsilon-constraint front from a min-fuel solution: min propellant s.t.
+    dose <= eps. eps is stepped DOWN from the min-fuel dose by EPS_STEP (halved
+    on failure, up to 3 attempts per level), or, when base (a dict of a sibling
+    slot's eps solutions) is given, taken from those levels and warm-started
+    with shift(prob, base_solution). Returns {eps0.., dose} (polished)."""
+    out = {}
 
     def attempt(i, a, eps, z0, maxiter=150):
         p = replace(p5, dose_max=eps, name=f"{tag}_eps{i}t{a}_raw")
@@ -209,7 +223,8 @@ def solve_slot(j, k, ref, t_ops, ref_end, plane_raw=None, branch=0):
         good = ok(s) and s["dose"] <= eps + 1.0
         return r, s, good
 
-    if plane_raw is None:
+    if base is None:
+        z_prev, d_prev = raw_fuel["z"], fuel["dose"]
         step = EPS_STEP * d_prev
         i, a = 0, 0
         while i < EPS_MAX_STEPS:
@@ -225,17 +240,16 @@ def solve_slot(j, k, ref, t_ops, ref_end, plane_raw=None, branch=0):
                     break
     else:
         for i in range(EPS_MAX_STEPS):
-            base = plane_raw.get(f"eps{i}")
-            if base is None:
+            b = base.get(f"eps{i}")
+            if b is None:
                 break
-            r, s, good = attempt(i, 0, float(base["dose_max"]), shifted(p5, base))
+            r, s, good = attempt(i, 0, float(b["dose_max"]), shift(p5, b))
             if good:
                 out[f"eps{i}"] = promote(s, f"{tag}_eps{i}")
-    eps_keys = [key for key in out if key.startswith("eps")]
-    best = min((out[key] for key in eps_keys), key=lambda s: s["dose"], default=out["fuel"])
+    best = min(out.values(), key=lambda s: s["dose"], default=fuel)
     out["dose"] = promote(best, f"{tag}_dose")
-    log(f"{tag}: fuel {out['fuel']['fuel']:.1f} kg / {out['fuel']['dose']:.0f} rad -> "
-        f"min-dose {best['fuel']:.1f} kg / {best['dose']:.0f} rad ({len(eps_keys)} eps points)")
+    log(f"{tag}: fuel {fuel['fuel']:.1f} kg / {fuel['dose']:.0f} rad -> "
+        f"min-dose {best['fuel']:.1f} kg / {best['dose']:.0f} rad ({len(out) - 1} eps points)")
     return out
 
 
@@ -272,9 +286,122 @@ def fix_feas(ref, t_ops, ref_end):
         log(f"fix-feas {describe(new)}")
 
 
+# --------------------------------------------------------------------------
+# GEO SBAS scenario
+def geo_seed_lam(y0, c=0.5):
+    """Costate seed for large e and i changes: raise p, and push (f, g) and
+    (h, k) toward zero (the tangential-only seed cannot remove 27 deg / e 0.73)."""
+    lam = np.zeros(5)
+    lam[0] = 1.0
+    e, t = np.hypot(y0[1], y0[2]), np.hypot(y0[3], y0[4])
+    if e > 1e-6:
+        lam[1:3] = -c * y0[1:3] / e
+    if t > 1e-6:
+        lam[3:5] = -c * y0[3:5] / t
+    return np.repeat(lam[None, :], 6, 0)
+
+
+def geo_dt_guess(y0):
+    """Edelbaum-like duration [s] for the circularize + raise + plane change."""
+    from constants import MU_EARTH
+    a0 = y0[0] / (1 - y0[1] ** 2 - y0[2] ** 2)
+    v1, v2 = np.sqrt(MU_EARTH / a0), np.sqrt(MU_EARTH / geo.A_GEO)
+    di = 2 * np.arctan(np.hypot(y0[3], y0[4]))
+    dv = np.sqrt(v1 * v1 + v2 * v2 - 2 * v1 * v2 * np.cos(0.5 * np.pi * di))
+    return 1.05 * dv * 1e3 * y0[6] / SC.thrust_N
+
+
+def geo_reference():
+    """Constant-max-thrust (no coasting) min-time transfer to a circular
+    equatorial orbit at A_GEO; sets T_ops and seeds every satellite."""
+    s = load("ref")
+    if s is not None:
+        return s
+    tg = {"p": geo.A_GEO, "f": 0.0, "g": 0.0, "h": 0.0, "k": 0.0}
+    prob = nlp.Problem(y0=Y0, sc=SC, cfg=cfg(), targets=tg, objective="time", w_fixed=0.0, name="ref")
+    best = None
+    for c in (0.5, 0.3, 0.8):
+        s = nlp.solve(prob, prob.pack(0.0, geo_dt_guess(Y0), geo_seed_lam(Y0, c), None), maxiter=400)
+        log(describe(s) + f" (seed c={c})")
+        if best is None or s["resid_norm"] < best["resid_norm"]:
+            best = s
+        if ok(s):
+            break
+    save(best)
+    return best
+
+
+def geo_feas_guess(prob, ref):
+    """Reference costates and duration; departure delay w from a wrapped root
+    of the longitude residual over one synodic period of the injection orbit."""
+    from constants import MU_EARTH, OMEGA_EARTH
+    lam, dt = ref["lam_nodes"], ref["dt"]
+    a0 = Y0[0] / (1 - Y0[1] ** 2 - Y0[2] ** 2)
+    P_syn = 2 * np.pi / (np.sqrt(MU_EARTH / a0 ** 3) - OMEGA_EARTH)
+    ell_t = prob.targets["ell"]
+
+    def res(w):
+        return wrap_to_pi(prob.propagate(prob.pack(w, dt, lam, None)[None, :])[0, 5] - ell_t)
+    w = nlp.scan_root(res, 0.0, 1.2 * P_syn, n=40)
+    return prob.pack(0.0 if w is None else w, dt, lam, None)
+
+
+def solve_geo_sat(args):
+    i, ref, t_ops = args
+    name, system, host, lon = geo.SATS[i]
+    tgt = geo.targets(lon, t_ops)
+    tgt5 = {key: v for key, v in tgt.items() if key != "ell"}
+    meta = {"sat": i, "lon": lon, "t_ops": t_ops}
+    try:
+        feas = problem(tgt, t_ops, f"{name}_feas", meta=meta)
+        f = run(feas, geo_feas_guess(feas, ref), maxiter=500)
+        p5, z_fuel = nlp.with_eta(replace(feas, targets=tgt5), f["z"], objective="fuel",
+                                  name=f"{name}_fuel_raw")
+        raw = run(p5, z_fuel)
+        fuel = polish(p5, raw, tgt)
+        pareto_chain(p5, raw, fuel, tgt, name)
+    except Exception as exc:                       # keep other satellites running
+        import traceback
+        log(f"{name} FAILED: {exc!r}\n{traceback.format_exc()}")
+    return name
+
+
+def run_geo(a):
+    ref = geo_reference()
+    t_ops = np.ceil(a.tops_k * ref["dt"] / DAY_TO_SEC) * DAY_TO_SEC
+    log(f"GEO reference ({a.injection}): dt={ref['dt']/DAY_TO_SEC:.2f} d fuel={ref['fuel']:.2f} kg "
+        f"dose={ref['dose']:.1f} rad |r|={ref['resid_norm']:.1e}; T_ops={t_ops/DAY_TO_SEC:.0f} d "
+        f"(k={a.tops_k}); CdA={SC.cd_area:.1f} m^2")
+    idx = [i for i, s in enumerate(geo.SATS) if not a.sats or s[0] in a.sats]
+    if a.fix_feas:
+        for i in idx:
+            name, _, _, lon = geo.SATS[i]
+            s = load(f"{name}_feas")
+            if s is None or ok(s):
+                continue
+            prob = replace(problem(geo.targets(lon, t_ops), t_ops, f"{name}_feas",
+                                   meta={"sat": i, "lon": lon, "t_ops": t_ops}), objective="none")
+            new = nlp.solve(prob, s["z"], maxiter=300)
+            if new["resid_norm"] < s["resid_norm"]:
+                new["objective"] = "fuel"
+                save(new)
+            log(f"fix-feas {describe(new)}")
+        return
+    jobs = [(i, ref, t_ops) for i in idx]
+    with Pool(min(a.workers, len(jobs)), initializer=_init,
+              initargs=(a.tag, a.shield, a.cd_area, not a.numpy_fd, a.injection)) as pool:
+        for name in pool.imap_unordered(solve_geo_sat, jobs):
+            log(f"{name} done")
+    log("campaign finished")
+
+
 def main():
     global OUT, SHIELD
     ap = argparse.ArgumentParser()
+    ap.add_argument("--scenario", choices=("gps", "geo"), default="gps")
+    ap.add_argument("--injection", choices=tuple(geo.INJECTIONS), default="gto", help="geo only")
+    ap.add_argument("--tops-k", type=float, default=1.5, help="geo only: T_ops = k * t_ref")
+    ap.add_argument("--sats", nargs="*", default=None, help="geo only: subset by name")
     ap.add_argument("--planes", type=int, nargs="*", default=list(range(C.P_PLANES)))
     ap.add_argument("--no-slots", action="store_true", help="skip k=1..3")
     ap.add_argument("--tops-extra", type=float, default=0.0, help="extra days on T_ops")
@@ -288,7 +415,10 @@ def main():
     OUT = ROOT / a.tag
     SHIELD = a.shield
     OUT.mkdir(parents=True, exist_ok=True)
-    _init(a.tag, a.shield, a.cd_area, not a.numpy_fd)
+    _init(a.tag, a.shield, a.cd_area, not a.numpy_fd, a.injection if a.scenario == "geo" else None)
+    if a.scenario == "geo":
+        run_geo(a)
+        return
 
     ref = reference()
     t_ops = t_ops_of(ref, a.tops_extra)
@@ -305,9 +435,10 @@ def main():
     log("campaign finished")
 
 
-def _init(tag, shield, cd_area, use_jax=True):
-    global OUT, SHIELD, SC
+def _init(tag, shield, cd_area, use_jax=True, injection=None):
+    global OUT, SHIELD, SC, Y0
     nlp.USE_JAX = use_jax
+    Y0 = C.y_parking() if injection is None else geo.y_injection(injection)
     OUT = ROOT / tag
     SHIELD = shield
     SC = replace(C.SC, cd_area=cd_area)

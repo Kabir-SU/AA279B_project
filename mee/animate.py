@@ -41,17 +41,6 @@ def pick(R, j, k, case):
     return min((s for s in pts if s["fuel"] <= fuel["fuel"] + KNEE_KG), key=lambda s: s["dose"])
 
 
-def mean_to_true_longitude(f, g, ell):
-    e = np.hypot(f, g)
-    lp = np.arctan2(g, f)
-    M = ell - lp
-    E = M.copy()
-    for _ in range(8):
-        E -= (E - e * np.sin(E) - M) / (1.0 - e * np.cos(E))
-    nu = 2.0 * np.arctan2(np.sqrt(1 + e) * np.sin(E / 2), np.sqrt(1 - e) * np.cos(E / 2))
-    return nu + lp
-
-
 def histories(R, case, tf):
     """(24, n_frames, 8) mean states at frame times, plus per-sat plane index and names."""
     Ys, planes, names = [], [], []
@@ -132,7 +121,7 @@ def render(R, case, out_path, n_frames=None, fps=20):
             rings[i].set_data_3d(r[:, 0], r[:, 1], r[:, 2])
             a_lines[i].set_data(td[:n + 1], alt[i, :n + 1])
             d_lines[i].set_data(td[:n + 1], D[i, :n + 1])
-        L = mean_to_true_longitude(x[:, 1], x[:, 2], x[:, 5])
+        L = mee.mean_to_true_longitude(x[:, 1], x[:, 2], x[:, 5])
         rs, _ = mee.mee_to_rv(x[:, 0], x[:, 1], x[:, 2], x[:, 3], x[:, 4], L)
         dots._offsets3d = (rs[:, 0], rs[:, 1], rs[:, 2])
         a_now.set_xdata([td[n]]); d_now.set_xdata([td[n]])

@@ -1,4 +1,4 @@
-"""Verification gates G1-G7 for the MEE averaged model.
+"""Verification gates G1-G8 for the MEE averaged model.
 
     python -m mee.verify
 """
@@ -134,18 +134,19 @@ def g5_ell_accuracy():
     inc = np.deg2rad(55.0)
     y0 = np.array([*mee.coe_to_mee(R_EARTH + 500.0, 0.0, inc, 0.0, 0.0, 0.0)[:5], 0.0, M0, 0.0])
     lam = np.zeros((1, 6, 5)); lam[:, :, 0] = 1.0; lam[0, :, 3] = [0.2, -0.2, 0.3, 0.1, 0.0, -0.1]
-    out = []
-    for N in (100, 200, 400):  # multiples of n_nodes-1 so costate kinks sit on step edges
+    out = {}
+    for N in (100, 200, 400, 3200):  # multiples of n_nodes-1 so costate kinks sit on step edges
         cfg = av.Config(jd0=JD0, n_steps=N)
         yf = av.propagate(y0, np.zeros(1), np.array([75 * DAY_TO_SEC]), lam, np.zeros((1, 6)), None, SC, cfg)
-        out.append(yf[0, 5])
-    d200 = np.rad2deg(abs(out[1] - out[2]))
+        out[N] = yf[0, 5]
+    err = {N: np.rad2deg(abs(out[N] - out[3200])) for N in (100, 200, 400)}
     # Eclipse-season onset makes the shadow half-width ~ sqrt(beta* - beta), so
-    # RK4 converges only ~h^1.5 there; 3 deg at N=200 is far below the
-    # open-loop ECI discrepancy (G5c) and the result is continuous in z.
-    report("G5a RK4 step convergence of ell (75 d arc)", d200 < 3.0,
-           f"|ell(100)-ell(400)|={np.rad2deg(abs(out[0]-out[2])):.3f} deg, "
-           f"|ell(200)-ell(400)|={d200:.4f} deg")
+    # RK4 converges non-monotonically (~h^1.5) until N ~ 400 and ~h^2 beyond
+    # (0.78 / 0.18 / 0.03 deg at N = 400 / 800 / 1600). The production N = 200
+    # error vs a converged N = 3200 reference (~3 deg over 75 d) is far below
+    # the open-loop ECI phase discrepancy and continuous in z.
+    report("G5a RK4 step convergence of ell (75 d arc, vs N = 3200)", err[200] < 4.0 and err[400] < 1.0,
+           f"|ell(N) - ell(3200)|: N=100 {err[100]:.3f}, N=200 {err[200]:.3f}, N=400 {err[400]:.3f} deg")
 
     # ECI vs averaged over a 3-day thrust arc, J2 off (pure thrust terms).
     T = 3 * DAY_TO_SEC
@@ -210,20 +211,16 @@ def g6_drag():
     report("G6 averaged drag vs ECI (J2 off, CdA = 66 m^2)", good, " | ".join(msgs))
 
 
-def g7_jax():
-    """JAX evaluator (mee/jx.py) vs the numpy NLP: values and exact Jacobian vs
-    forward differences, on a drag + eclipse + coasting + dose-capped problem."""
+def _g7_case(y0, tg, t_end, dose_max, w_days, dt_days, seed):
     from mee import nlp, jx
     sc = av.Spacecraft(SC.thrust_N, SC.isp_s, cd_area=2.2 * 30.0)
     cfg = av.Config(jd0=JD0, use_eta=True)
-    y0 = np.array([6878.0, 0.0, 0.0, np.tan(np.deg2rad(27.5)), 0.0, 0.3, M0, 0.0])
-    tg = {"p": 26560.0, "f": 0.0, "g": 0.0, "h": 0.4, "k": 0.2, "ell": 1.0}
     prob = nlp.Problem(y0=y0, sc=sc, cfg=cfg, targets=tg, objective="fuel",
-                       t_end=170 * DAY_TO_SEC, dose_max=900.0)
-    rng = np.random.default_rng(1)
+                       t_end=t_end * DAY_TO_SEC, dose_max=dose_max)
+    rng = np.random.default_rng(seed)
     lam = np.zeros((6, 5)); lam[:, 0] = 1.0
     lam += 0.2 * rng.normal(size=lam.shape)
-    z = prob.pack(12 * DAY_TO_SEC, 80 * DAY_TO_SEC, lam, np.full(6, 0.2))
+    z = prob.pack(w_days * DAY_TO_SEC, dt_days * DAY_TO_SEC, lam, np.full(6, 0.2))
     fd, ad = nlp._Evaluator(prob), jx.Evaluator(prob)
     dv = max(abs(fd.f(z) - ad.f(z)), np.max(np.abs(fd.ceq(z) - ad.ceq(z))),
              np.max(np.abs(fd.cin(z) - ad.cin(z))))
@@ -240,14 +237,146 @@ def g7_jax():
     def worst(J):
         return max(np.max(np.abs(J[i] - J_ad[i])) / np.max(np.abs(J_ad[i]))
                    for i in range(J_ad.shape[0]) if np.max(np.abs(J_ad[i])) > 0)
-    w_c, w_f = worst(J_c), worst(J_fw)
-    # no wait from an exactly circular orbit: e = 0 must not give NaN gradients
+    # no wait from the injection orbit (exactly circular for LEO): no NaN gradients
     z0 = z.copy(); z0[0] = 0.0
     finite = all(np.all(np.isfinite(J)) for J in (ad.g(z0), ad.jeq(z0), ad.jin(z0)))
-    report("G7 JAX evaluator vs numpy (values, exact Jacobian vs central FD)",
-           dv < 1e-9 and w_c < 1e-4 and finite,
-           f"max value diff {dv:.1e}, worst row rel err vs central FD (h=1e-7) {w_c:.1e} "
-           f"(production forward FD: {w_f:.1e}); finite Jacobian at w=0: {finite}")
+    return dv, worst(J_c), worst(J_fw), finite
+
+
+def g7_jax():
+    """JAX evaluator (mee/jx.py) vs the numpy NLP: values and exact Jacobian vs
+    central differences, on drag + eclipse + coasting + dose-capped problems:
+    LEO -> MEO, and GTO -> GEO (e = 0.73, eccentric eclipse arc)."""
+    from mee import geo
+    cases = {
+        "LEO->MEO": (np.array([6878.0, 0.0, 0.0, np.tan(np.deg2rad(27.5)), 0.0, 0.3, M0, 0.0]),
+                     {"p": 26560.0, "f": 0.0, "g": 0.0, "h": 0.4, "k": 0.2, "ell": 1.0}, 170, 900.0, 12, 80, 1),
+        "GTO->GEO": (geo.y_injection("gto"), geo.targets(31.5, 60 * DAY_TO_SEC), 60, 150.0, 1, 40, 2),
+    }
+    good, msgs = True, []
+    for name, args in cases.items():
+        dv, w_c, w_f, finite = _g7_case(*args)
+        good &= dv < 1e-9 and w_c < 1e-4 and finite
+        msgs.append(f"{name}: value diff {dv:.1e}, Jacobian rel err vs central FD {w_c:.1e} "
+                    f"(production forward FD {w_f:.1e}), finite at w=0 {finite}")
+    report("G7 JAX evaluator vs numpy (values, exact Jacobian)", good, " | ".join(msgs))
+
+
+def g4b_eccentric_eclipse():
+    """Exact eccentric sunlit arc vs a densely sampled cylindrical shadow (GTO),
+    and unchanged circular limit (the formula used before eccentric orbits)."""
+    from sun import sun_direction_eci
+    s = np.asarray(sun_direction_eci(JD0))
+    worst_e, worst_c, n_ecl = 0.0, 0.0, 0
+    L = np.linspace(0, 2 * np.pi, 100000, endpoint=False)
+    for e, a in ((0.73, 24396.0), (0.3, 12000.0), (0.0, 7000.0)):
+        for raan in np.deg2rad(np.arange(0, 360, 30)):
+            for argp in np.deg2rad([0, 90, 178, 270]):
+                x = np.array(mee.coe_to_mee(a, e, np.deg2rad(27.0), raan, argp, 0.0)[:5])
+                _, arc = env.sunlit_arc(*[np.array([[c]]) for c in x], s[None])
+                r, _ = mee.mee_to_rv(*[np.full(L.size, c) for c in x], L)
+                d = r @ s
+                shadow = (d < 0) & (np.linalg.norm(r - d[:, None] * s, axis=1) < R_EARTH)
+                err = abs(arc[0] / (2 * np.pi) - (1 - shadow.mean()))
+                n_ecl += shadow.any()
+                if e == 0.0:
+                    worst_c = max(worst_c, err)
+                else:
+                    worst_e = max(worst_e, err)
+    report("G4b eccentric sunlit fraction vs sampled cylinder (e = 0.3, 0.73; circular)",
+           worst_e < 0.002 and worst_c < 0.002,
+           f"max |diff| eccentric {worst_e:.1e}, circular {worst_c:.1e} ({n_ecl} eclipsing geometries)")
+
+
+def g5c_gto_thrust_arc():
+    """3-day thrust arc on GTO with eclipse ON (eccentric sunlit arc), J2 and
+    drag off: averaged vs ECI (cylindrical shadow), as G5b.
+
+    p and e are compared at the last-revolution midpoint (the ECI value is a
+    one-rev mean; thrust raises p ~270 km per GTO rev). The ~1 deg mean-
+    longitude difference scales linearly with thrust (1.01 / 0.44 / 0.20 deg
+    at 1, 1/2, 1/4 thrust) and is the same with eclipse off: it is the first-
+    order mean-vs-osculating offset of starting the ECI run from mean
+    elements, not an averaging or eclipse error. Hence the 2 deg tolerance."""
+    from mee import geo
+    from mee.validate import steering_thrust_fn
+    y0 = geo.y_injection("gto")
+    T = 3 * DAY_TO_SEC
+    lam1 = np.array([[[0.6, -0.3, 0.1, -0.4, 0.2]] * 2])
+    cfg = av.Config(jd0=JD0, eclipse=True, n_steps=120)
+    J2_save = av.J2
+    av.J2 = 0.0
+    yh, hist = av.propagate(y0, np.zeros(1), np.array([T]), lam1, np.zeros((1, 2)), None, SC, cfg,
+                            history=True)
+    av.J2 = J2_save
+    ya = yh[0]
+    t_h, m_h = hist["t_arc"][0], hist["y_arc"][0, :, 6]
+    tf = steering_thrust_fn(lambda t: lam1[0, 0], lambda t: np.interp(t, t_h, m_h), SC,
+                            eclipse=True, jd0=JD0)
+    L0 = mee.mean_to_true_longitude(y0[1], y0[2], y0[5])
+    r0, v0 = mee.mee_to_rv(*y0[:5], L0)
+    sim = Simulator([Satellite(r=r0, v=v0, mass=M0, area=1.0, cd=2.2, name="g5c")],
+                    perturbations=(), thrust_fn=tf, rtol=1e-10, atol=1e-10)
+    P = 2 * np.pi * np.sqrt((ya[0] / (1 - ya[1] ** 2 - ya[2] ** 2)) ** 3 / MU_EARTH)
+    tt = np.linspace(T - P, T, 400)
+    _, st = sim.propagate((0.0, T), t_eval=tt)
+    els = np.array([_mee_ell(st[0, :3, j], st[0, 3:, j]) for j in range(tt.size)])
+    n_last = np.sqrt(MU_EARTH * (1 - els[:, 1]**2 - els[:, 2]**2) ** 3 / els[:, 0] ** 3)
+    ell_T = np.mean(np.unwrap(els[:, 6]) - n_last * (tt - T))
+    ell_err = np.rad2deg(wrap_to_pi(ell_T - ya[5]))
+    ym = np.array([np.interp(T - 0.5 * P, t_h, hist["y_arc"][0, :, c]) for c in range(8)])
+    p_err = np.mean(els[:, 0]) - ym[0]
+    e_err = np.mean(np.hypot(els[:, 1], els[:, 2])) - np.hypot(ym[1], ym[2])
+    dp = ya[0] - y0[0]
+    report("G5c ECI vs averaged, 3-day GTO thrust arc with eclipse (no J2)",
+           abs(ell_err) < 2.0 and abs(p_err) < 0.01 * abs(dp) + 1.0,
+           f"ell err {ell_err:+.3f} deg, p err {p_err:+.2f} km (dp {dp:+.0f} km), e err {e_err:+.1e}")
+
+
+def g6b_gto_drag():
+    """Averaged drag on GTO (250 km perigee) vs ECI, J2 off: decay of a and e
+    over 5 days, and mean-longitude drift. Checks the 120-point L grid at a
+    perigee where the density scale height spans only a few grid cells."""
+    from mee import geo
+    sc = av.Spacecraft(SC.thrust_N, SC.isp_s, cd_area=2.2 * 30.0)
+    cfg = av.Config(jd0=JD0)
+    y0 = geo.y_injection("gto")
+    a0 = y0[0] / (1 - y0[1] ** 2 - y0[2] ** 2)
+    P = 2 * np.pi * np.sqrt(a0 ** 3 / MU_EARTH)
+    T = 5 * DAY_TO_SEC
+    J2_save = av.J2
+    av.J2 = 0.0
+    ym = av.wait(np.repeat(y0[None, :], 1, 0), np.array([T - 0.5 * P]), sc, cfg)[0]
+    av.J2 = J2_save
+    L0 = mee.mean_to_true_longitude(y0[1], y0[2], y0[5])
+    r0, v0 = mee.mee_to_rv(*y0[:5], L0)
+    sim = Simulator([Satellite(r=r0, v=v0, mass=M0, area=30.0, cd=2.2, name="g6b")],
+                    perturbations=("drag",), earth_rotation=True, rtol=1e-11, atol=1e-11)
+    tt = np.linspace(T - P, T, 600)
+    _, st = sim.propagate((0.0, T), t_eval=tt)
+    els = np.array([_mee_ell(st[0, :3, j], st[0, 3:, j]) for j in range(tt.size)])
+    a_eci = np.mean(els[:, 0] / (1 - els[:, 1] ** 2 - els[:, 2] ** 2))
+    a_av = ym[0] / (1 - ym[1] ** 2 - ym[2] ** 2)
+    e_eci, e_av = np.mean(np.hypot(els[:, 1], els[:, 2])), np.hypot(ym[1], ym[2])
+    da_eci, da_av = a_eci - a0, a_av - a0
+    de_eci, de_av = e_eci - np.hypot(y0[1], y0[2]), e_av - np.hypot(y0[1], y0[2])
+    rel_a, rel_e = abs(da_av - da_eci) / abs(da_eci), abs(de_av - de_eci) / abs(de_eci)
+    report("G6b averaged drag vs ECI on GTO (250 km perigee, 5 d, J2 off)", rel_a < 0.05 and rel_e < 0.05,
+           f"da {da_av:+.2f} vs {da_eci:+.2f} km ({100*rel_a:.1f}%), de {de_av:+.2e} vs {de_eci:+.2e} ({100*rel_e:.1f}%)")
+
+
+def g8_geo_station():
+    """A J2-corrected geosynchronous target holds its longitude (< 0.01 deg/day)."""
+    from mee import geo
+    y = geo.targets(-117.0, 60 * DAY_TO_SEC)
+    x = np.array([[y["p"], 0, 0, 0, 0, y["ell"], M0, 0]])
+    T = 30 * DAY_TO_SEC
+    x1 = av.coast(x, np.array([T]), av.Config(jd0=JD0))[0]
+    drift = (geo.longitude(x1, 60 * DAY_TO_SEC + T) - geo.longitude(x[0], 60 * DAY_TO_SEC)) / 30.0
+    report("G8 GEO station longitude hold (J2-corrected a)", abs(drift) < 0.01 and
+           abs(geo.longitude(x[0], 60 * DAY_TO_SEC) + 117.0) < 1e-9,
+           f"A_GEO {geo.A_GEO:.3f} km, drift {drift:+.1e} deg/day, longitude at T_ops "
+           f"{geo.longitude(x[0], 60 * DAY_TO_SEC):+.6f} deg (target -117)")
 
 
 if __name__ == "__main__":
@@ -258,4 +387,8 @@ if __name__ == "__main__":
     g5_ell_accuracy()
     g6_drag()
     g7_jax()
+    g4b_eccentric_eclipse()
+    g5c_gto_thrust_arc()
+    g6b_gto_drag()
+    g8_geo_station()
     print("\nALL PASS" if all(ok for _, ok, _ in RESULTS) else "\nSOME GATES FAILED")
