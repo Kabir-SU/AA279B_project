@@ -26,6 +26,15 @@ from astro import (
     secular_rates,
     wrap_to_pi,
 )
+from burns import (
+    Burn,
+    plane_change_sign,
+    propellant_for,
+    target_apsis,
+    target_circular,
+    target_energy,
+    target_plane,
+)
 from constants import (
     DAY_TO_SEC,
     LEO_RHO_0,
@@ -35,20 +44,9 @@ from constants import (
 )
 from deployment import calibrate_transfer, plane_crossing
 from impulsive_planner import algorithm_1, optimize_drift_orbit
-from maneuver import (
-    INERT_FRACTION,
-    Burn,
-    hohmann_split,
-    max_stage_delta_v,
-    plane_change_sign,
-    propellant_for,
-    target_apsis,
-    target_circular,
-    target_energy,
-    target_plane,
-    transfer_burns,
-)
 from sim import Satellite, Simulator, Thruster
+from sizing import INERT_FRACTION, max_stage_delta_v
+from transfers import hohmann_split, transfer_burns
 
 PARKING_A = R_EARTH + 300.0
 PARKING_I = np.deg2rad(28.5)  # Cape Canaveral latitude; no launcher plane change

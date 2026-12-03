@@ -49,7 +49,7 @@ class Thruster:
 class Satellite:
     """ECI state (km, km/s) plus ballistic properties for a single spacecraft.
 
-    `maneuvers` holds impulsive burns (see maneuver.Burn); propagation splits
+    `maneuvers` holds impulsive burns (see burns.Burn); propagation splits
     at their epochs and applies them instantaneously. They are independent of
     `thrust_command`, which models finite thrust, though a satellite may carry
     both. Impulsive burns use each burn's isp, falling back to the thruster's.
@@ -176,7 +176,7 @@ class Simulator:
 
     def _apply_burns(self, state, time):
         """Apply every burn scheduled at `time` to the (N, N_STATES) state in place."""
-        from maneuver import apply_burn
+        from burns import apply_burn
 
         for i, sat in enumerate(self.satellites):
             for burn in sat.maneuvers or []:

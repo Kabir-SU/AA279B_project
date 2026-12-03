@@ -39,9 +39,10 @@ from dataclasses import dataclass
 
 import numpy as np
 from astro import secular_rates
+from burns import propellant_for
 from constants import J2, MU_EARTH, R_EARTH
-from maneuver import best_transfer, propellant_for
 from scipy.optimize import minimize
+from transfers import best_transfer
 
 
 def _leg_node_drift(transfer, inc_start, inc_end, mu, R_e):

@@ -35,7 +35,7 @@ import argparse
 
 import numpy as np
 from constants import DAY_TO_SEC, G0
-from maneuver import (
+from sizing import (
     ELECTRIC_SPECIFIC_MASS,
     XENON_TANK_FRACTION,
     jet_power,

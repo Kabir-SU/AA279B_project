@@ -10,8 +10,8 @@ import time
 import numpy as np
 from astro import cart_to_coe
 from constants import DAY_TO_SEC, G0, J2, MASS_INDEX, MU_EARTH, R_EARTH, VELOCITY_SLICE
-from maneuver import hohmann_split, transfer_burns
 from sim import Satellite, Simulator, walker
+from transfers import hohmann_split, transfer_burns
 
 
 def hdr(name):

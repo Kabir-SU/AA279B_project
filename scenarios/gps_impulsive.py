@@ -24,6 +24,7 @@ from astro import (
     secular_rates,
     wrap_to_pi,
 )
+from burns import propellant_for
 from constants import DAY_TO_SEC, MU_EARTH, R_EARTH
 from deployment import (
     calibrate_transfer,
@@ -33,15 +34,10 @@ from deployment import (
     required_longitude,
     walker_slots,
 )
-from maneuver import (
-    INERT_FRACTION,
-    hohmann_split,
-    max_stage_delta_v,
-    optimal_bielliptic,
-    propellant_for,
-)
 from plots import finish_plots, plot_target_constellation, summary
 from sim import Satellite, Simulator, Thruster
+from sizing import INERT_FRACTION, max_stage_delta_v
+from transfers import hohmann_split, optimal_bielliptic
 
 GPS_A = R_EARTH + 20200.0
 GPS_I = np.deg2rad(55.0)

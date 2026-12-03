@@ -8,12 +8,12 @@ several times the payload.
 
 import numpy as np
 import pytest
+from burns import propellant_for
 from constants import G0
-from maneuver import (
+from sizing import (
     INERT_FRACTION,
     max_stage_delta_v,
     payload_for_wet_mass,
-    propellant_for,
     stage_for_payload,
 )
 

@@ -267,7 +267,7 @@ against the real sim (`raan_phasing --ms`).
 13-15. ~~Lay the impulsive front over the low-thrust branch; give the
    low-thrust side an inert-mass model; hold delivered payload fixed.~~
    **Done** — `scenarios/branch_comparison.py`, on
-   `maneuver.ElectricStage`.
+   `sizing.ElectricStage`.
 
    Wet mass per satellite for the same delivered payload:
 
@@ -310,7 +310,7 @@ against the real sim (`raan_phasing --ms`).
 
 ### 6. Carried over from the impulsive branch
 
-18. Cite or measure `maneuver.INERT_FRACTION = 0.12`; every payload number in findings §3 and §6.6 scales directly with it.
+18. Cite or measure `sizing.INERT_FRACTION = 0.12`; every payload number in findings §3 and §6.6 scales directly with it.
 19. Replace the empirical `axis_offset` with a Brouwer mean-element transform, or define constellation targets in osculating elements at a stated argument of latitude.
 20. Widen the `a_D` search below 300 km altitude or state that the parking altitude is the binding constraint, since the optimum now sits on that bound.
 21. Reconcile Apa's analytic drift drag compensation with the 2.6x larger flown station-keeping, which is the term that should have produced an interior `a_D`.

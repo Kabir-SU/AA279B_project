@@ -29,9 +29,10 @@ from astro import (
     secular_rates,
     wrap_to_pi,
 )
+from burns import Burn, propellant_for, target_axis
 from constants import MU_EARTH, R_EARTH
-from maneuver import Burn, Transfer, propellant_for, target_axis, transfer_burns
 from scipy.optimize import brentq, linear_sum_assignment
+from transfers import Transfer, transfer_burns
 
 # Floor on the free apsis of a phasing orbit [km]. A large phase correction in
 # few revolutions needs a large period change, and the apsis opposite the
@@ -460,7 +461,7 @@ def calibrate_transfer(
     pass flies the whole sequence, including the closing burn, to measure the
     node and phase offsets reported alongside it.
     """
-    from sim import Satellite, Simulator  # Local: sim imports maneuver, not this.
+    from sim import Satellite, Simulator  # Local: sim imports burns, not this.
 
     targets = list(transfer.radii[1:])
     durations = list(transfer.durations(mu))

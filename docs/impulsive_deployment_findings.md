@@ -2,8 +2,8 @@
 
 Companion to [low_thrust_constellation_research.md](low_thrust_constellation_research.md),
 covering the `const-deployment` branch: impulsive deployment from a shared
-parking orbit into a prescribed Walker shell, implemented in `maneuver.py`,
-`deployment.py`, and `scenarios/gps_impulsive.py`.
+parking orbit into a prescribed Walker shell, implemented in `burns.py`,
+`transfers.py`, `sizing.py`, `deployment.py`, and `scenarios/gps_impulsive.py`.
 
 Every claim below is labelled with where it comes from, because the two halves
 of this work have very different support. The deployment *architecture* follows
@@ -209,7 +209,7 @@ Two points worth making explicitly, because they are easy to state wrongly:
 ratio of 5.14. The 97 kg left over is not payload: it is burnout mass, payload
 *plus* the tanks, engine, pressurant and structure that carried the
 propellant, all of which arrive at the target orbit and none of which is a
-satellite. `maneuver.Stage` splits the two, charging inert mass at
+satellite. `sizing.Stage` splits the two, charging inert mass at
 `INERT_FRACTION = 0.12` of propellant — representative of a storable
 bipropellant apogee stage, where 0.10-0.15 is the usual band. That fraction is
 an engineering assumption with no source in `papers/`, and the payload numbers
@@ -225,7 +225,7 @@ Two consequences:
 
 - **The tight end of the §6.6 front is not flyable at all.** The single-stage
   ceiling is $\Delta v_{max} = I_{sp} g_0 \ln(1 + 1/f) = 7009$ m/s
-  (`maneuver.max_stage_delta_v`), and the 1-day point's 7188 m/s sits past it:
+  (`sizing.max_stage_delta_v`), and the 1-day point's 7188 m/s sits past it:
   the vehicle is entirely propellant and tankage.
 - **Inverted, the architecture does not close for a real payload.** Delivering
   a GPS IIF-class 1630 kg satellite through the 60-day front's 4004 m/s needs
@@ -354,7 +354,7 @@ the direct generalization of the equatorial line-of-nodes case.
 Verified in two-body against the propagator over four parking/target RAAN
 combinations: **inclination error 0.00000°, RAAN error 0.00000°**, e ~ 1e-16,
 arrival argument of latitude matching $u_f + 180°$ exactly.
-`maneuver.target_plane` performs the exact plane-targeting insertion and refuses
+`burns.target_plane` performs the exact plane-targeting insertion and refuses
 to execute off the intersection line, where no burn could reach the target plane
 at any cost.
 
@@ -466,7 +466,7 @@ Four things this run establishes:
   the semimajor axis with `target_axis`, which also zeroes radial velocity and
   so re-circularizes the orbit at every burn. That cost 83.5 m/s instead of
   13.7 — more than 30× the drag it was compensating — purely as an artifact of
-  the burn choice. `maneuver.target_energy` adds energy along the velocity
+  the burn choice. `burns.target_energy` adds energy along the velocity
   instead. A reminder that a station-keeping budget can be dominated by how
   the burn is specified rather than by the perturbation.
 - **Both branches are calibrated.** The direct path, which `--plane 0`
@@ -735,7 +735,7 @@ To cite §3 properly. None of these are in `papers/` yet.
 | Impulsive **and** low-thrust element-change requirements; source of Apa Eq. (15) | **Edelbaum (1961)**, "Propulsion Requirements for Controllable Satellites," *ARS Journal* 31(8), 1079–1089. Covers high-thrust chemical as well as low thrust, and minimum-fuel small simultaneous changes to quasi-circular elements — the single best bridge between `papers/` and the impulsive side |
 | Apa's Assumption 2 | Edelbaum (1964), "Optimum Low-Thrust Rendezvous and Station Keeping," *AIAA J.* 2(7), 1196–1201 |
 | Walker constellation definition (used in `sim.walker`, cited nowhere) | Walker (1984), "Satellite Constellations," *JBIS* |
-| Stage inert mass fraction (`maneuver.INERT_FRACTION`, assumed 0.12) | Humble, Henry & Larson, *Space Propulsion Analysis and Design*, stage sizing chapter; or Wertz & Larson, *SMAD*, mass budget tables. Needed to put §3's payload numbers on a citable footing |
+| Stage inert mass fraction (`sizing.INERT_FRACTION`, assumed 0.12) | Humble, Henry & Larson, *Space Propulsion Analysis and Design*, stage sizing chapter; or Wertz & Larson, *SMAD*, mass budget tables. Needed to put §3's payload numbers on a citable footing |
 | Mean vs osculating elements (§4) | Brouwer (1959), *Astronomical Journal*; Kozai (1959) |
 
 Priority: **Edelbaum (1961)** first — it is already in Apa's bibliography, it
@@ -751,7 +751,7 @@ Also carried one line each, with the low-thrust work, in
 [low_thrust_constellation_research.md § Next branch](low_thrust_constellation_research.md#next-branch-work-items).
 
 1. **Resolve the Apa Eq. (15) factor of 2** against Edelbaum (1961). §2.4.
-2. **Justify the stage inert fraction.** `maneuver.INERT_FRACTION = 0.12` has
+2. **Justify the stage inert fraction.** `sizing.INERT_FRACTION = 0.12` has
    no source in `papers/`, and every payload number in §3 and §6.6 scales
    directly with it.
 3. **Replace the empirical osculating/mean offset** with a Brouwer
