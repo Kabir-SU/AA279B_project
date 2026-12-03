@@ -25,8 +25,8 @@ from constants import (
     MU_EARTH,
     R_EARTH,
 )
-from control import edelbaum_open_loop, ruggiero_feedback
-from planner import algorithm_1, make_w_ecl
+from lowthrust.control import edelbaum_open_loop, ruggiero_feedback
+from lowthrust.planner import algorithm_1, make_w_ecl
 from plots import finish_plots, plot_target_constellation, summary
 from sim import Satellite, Simulator, Thruster
 from sun import sun_direction_eci
@@ -63,7 +63,7 @@ class LaunchSite:
 
     node_offset calibrates the launch node against the propagator, the way
     `deployment` calibrates its transfers. The launch-time iteration in
-    `build` closes on `planner.algorithm_1`'s predicted duration and nodal
+    `build` closes on `lowthrust.planner.algorithm_1`'s predicted duration and nodal
     drift; a feedback controller flies a different path through (a, i), and
     since Omega-dot goes as cos(i)/a^3.5 it accumulates a very different
     node. Measured open-loop that mismatch is small, under feedback it is

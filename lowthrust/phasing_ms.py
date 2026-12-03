@@ -1,6 +1,6 @@
 """Per-sat 2D root-find with real-sim dynamics for RAAN phasing.
 
-Companion to phasing.py. The closed-form planner in phasing.py approximates
+Companion to lowthrust/phasing.py. The closed-form planner in lowthrust/phasing.py approximates
 bang-bang eclipsed thrust as continuous thrust at reduced magnitude
 (a_T·f_sun). That approximation preserves orbit-averaged thrust but biases
 the integrated ΔΩ via Jensen's inequality on the convex Ω̇(a) ∝ a^(−7/2)
@@ -11,7 +11,7 @@ per-sat solve. Decision variables: (T_b_up, T_b_dn). Residuals: (a_final − a�
 Ω_final − Ω_ref − target). scipy.optimize.root handles the 2D Newton
 iteration; each function evaluation is one single-sat sim run.
 
-Warm-started from phasing.plan_trapezoid, so typically 5–10 iterations per sat.
+Warm-started from lowthrust.phasing.plan_trapezoid, so typically 5–10 iterations per sat.
 
 Ported from the originating branch with the minimum needed to bind to this
 tree's seven-state propagator:
@@ -29,14 +29,15 @@ tree's seven-state propagator:
 import numpy as np
 from astro import cart_to_coe
 from constants import G0, MU_EARTH
-from phasing import (
+from scipy.optimize import root
+from sim import Satellite, Simulator
+
+from lowthrust.phasing import (
     TrapezoidPlan,
     make_phasing_commands,
     phasing_thruster,
     plan_trapezoid,
 )
-from scipy.optimize import root
-from sim import Satellite, Simulator
 
 # Inner-solve integrator tolerances, looser than the Simulator default of
 # 1e-12. Every residual evaluation is a full-duration propagation, which at
@@ -63,7 +64,7 @@ def plan_trapezoid_ms(parking, target_delta_raan, t_total, thrust_params, mass_0
                       constant_accel=False, dry_mass=None, verbose=False):
     """Per-sat 2D root-find using the real sim as the dynamics model.
 
-    Signature matches phasing.plan_trapezoid plus:
+    Signature matches lowthrust.phasing.plan_trapezoid plus:
       perturbations, earth_rotation, constant_accel, dry_mass : forwarded to
           the inner sims. These MUST match the validation sim or planner and
           sim will disagree systematically.

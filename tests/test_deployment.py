@@ -9,15 +9,16 @@ circularizes at the wrong radius.
 import numpy as np
 import pytest
 from astro import cart_to_coe, latitude_rate, wrap_to_pi
+from burns import Burn, target_axis
 from constants import MU_EARTH, R_EARTH
-from deployment import (
+from impulsive.deployment import (
     PhasingInfeasible,
     plan_phasing,
     walker_slots,
 )
-from impulsive_planner import _leg_node_drift, algorithm_1
-from maneuver import Burn, hohmann_split, target_axis
+from impulsive.planner import _leg_node_drift, algorithm_1
 from sim import Satellite, Simulator
+from transfers import hohmann_split
 
 GPS_A = R_EARTH + 20200.0
 GPS_I = np.deg2rad(55.0)

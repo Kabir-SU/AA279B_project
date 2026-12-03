@@ -104,6 +104,10 @@ RUNS: list[Run] = [
                 "--control", "ruggiero", "--max-days", "70",
                 "--phase-days", "40", "--no-show"),
         89.0, tags={"slow"}),
+    # Ruggiero on the mee/ package's own GPS scenario, so the feedback law
+    # and the MEE optimizer can be compared on one problem.
+    Run("gps_mee_ruggiero", _module("gps_mee_ruggiero"), 95.6,
+        tags={"slow", "noplots"}),
     Run("raan_phasing", _module("raan_phasing", "--no-show"), 62.3,
         tags={"slow"}),
     # leo_to_geo (LEO->LEO) is deliberately absent: its NLP does not

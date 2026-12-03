@@ -5,7 +5,7 @@ Run: python -m scenarios.gps_impulsive_drift --plane 3
 The realistic counterpart to scenarios.gps_impulsive, which parks equatorially
 and so gets RAAN for free. Here the parking plane is fixed at the launch site
 latitude, RAAN must be bought, and the architecture is Apa's three-phase
-maneuver with impulsive legs (impulsive_planner.py):
+maneuver with impulsive legs (impulsive/planner.py):
 
     raise to the drift orbit -> drift until the plane lines up -> insert
 
@@ -26,6 +26,15 @@ from astro import (
     secular_rates,
     wrap_to_pi,
 )
+from burns import (
+    Burn,
+    plane_change_sign,
+    propellant_for,
+    target_apsis,
+    target_circular,
+    target_energy,
+    target_plane,
+)
 from constants import (
     DAY_TO_SEC,
     LEO_RHO_0,
@@ -33,22 +42,11 @@ from constants import (
     MU_EARTH,
     R_EARTH,
 )
-from deployment import calibrate_transfer, plane_crossing
-from impulsive_planner import algorithm_1, optimize_drift_orbit
-from maneuver import (
-    INERT_FRACTION,
-    Burn,
-    hohmann_split,
-    max_stage_delta_v,
-    plane_change_sign,
-    propellant_for,
-    target_apsis,
-    target_circular,
-    target_energy,
-    target_plane,
-    transfer_burns,
-)
+from impulsive.deployment import calibrate_transfer, plane_crossing
+from impulsive.planner import algorithm_1, optimize_drift_orbit
 from sim import Satellite, Simulator, Thruster
+from sizing import INERT_FRACTION, max_stage_delta_v
+from transfers import hohmann_split, transfer_burns
 
 PARKING_A = R_EARTH + 300.0
 PARKING_I = np.deg2rad(28.5)  # Cape Canaveral latitude; no launcher plane change
@@ -58,7 +56,7 @@ WET_MASS = 1630.0  # GPS IIF class
 AREA = 5.0
 ISP = 320.0
 MARGIN = 1.10
-# Drift-phase atmosphere parameters, matching planner.py's usage.
+# Drift-phase atmosphere parameters, matching lowthrust/planner.py's usage.
 RHO_0 = LEO_RHO_0
 H_0 = LEO_SCALE_HEIGHT
 C_D = 2.2

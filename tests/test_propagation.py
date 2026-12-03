@@ -3,10 +3,11 @@
 import numpy as np
 import pytest
 from astro import cart_to_coe
+from burns import Burn
 from constants import DAY_TO_SEC, J2, MASS_INDEX, MU_EARTH, R_EARTH
 from dynamics import density
-from maneuver import Burn, hohmann_split, transfer_burns
 from sim import Satellite, Simulator, Thruster, walker
+from transfers import hohmann_split, transfer_burns
 
 
 def test_two_body_closes_over_one_period():

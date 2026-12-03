@@ -39,10 +39,13 @@ did in a real propagation.
 These use `_style.write_page`, which interleaves prose sections with figure
 cards; the single-figure pages above keep using `write`/`write_multi`.
 
-The phasing page's module is `j2_phasing.py`, not `phasing.py`: `build.py`
-puts this directory first on `sys.path`, so a `phasing.py` here would shadow
-the repository's own `phasing` module, which `phasing_ms`, `scenarios` and
-`export_phasing` all import.
+The phasing page's module is `j2_phasing.py`, not `phasing.py`. When it was
+written the repository's phasing module was a top-level `phasing.py`, and
+`build.py` puts this directory first on `sys.path`, so a page of the same name
+would have shadowed it. That module is now `lowthrust.phasing`, so a clash is
+no longer possible, but `build.py` still puts this directory first: a page
+named after any remaining top-level module (`sim`, `plots`, `astro`, …)
+would still shadow it.
 
 ## Data
 

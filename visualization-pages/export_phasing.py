@@ -1,8 +1,8 @@
-"""Export the 6-satellite RAAN-phasing run for phasing.py.
+"""Export the 6-satellite RAAN-phasing run for lowthrust/phasing.py.
 
 Moderately slow: six satellites propagated over 155 days with J2 and
 bang-bang thrust. Cached in data/phasing.json and committed, so the page
-rebuilds in seconds. Re-run when phasing.py or the scenario change.
+rebuilds in seconds. Re-run when lowthrust/phasing.py or the scenario change.
 
     PYTHONPATH=. python3 visualization-pages/export_phasing.py
 """
@@ -14,7 +14,7 @@ import numpy as np
 import scenarios.raan_phasing as P
 from astro import cart_to_coe
 from constants import DAY_TO_SEC, MU_EARTH
-from phasing import (
+from lowthrust.phasing import (
     j2_omega_dot,
     make_phasing_commands,
     phasing_thruster,

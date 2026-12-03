@@ -1,10 +1,10 @@
-"""Impulsive counterpart to planner.py, following Apa et al.'s Algorithms 1 and 2.
+"""Impulsive counterpart to lowthrust/planner.py, following Apa et al.'s Algorithms 1 and 2.
 
-This module deliberately mirrors `planner.py` function for function so the two
+This module deliberately mirrors `lowthrust/planner.py` function for function so the two
 propulsion regimes can be compared on one architecture. The three-phase
 thrust-drift-thrust decomposition, the RAAN-matching drift time, the drag
 compensation during drift, and the drift-orbit optimization are all Apa's. Only
-the powered arcs differ: `planner.algorithm_1` flies an averaged, many-revolution
+the powered arcs differ: `lowthrust.planner.algorithm_1` flies an averaged, many-revolution
 Edelbaum spiral, while `algorithm_1` here flies a patched-conic impulsive
 transfer with the plane change split optimally between burns.
 
@@ -24,7 +24,7 @@ and are not hidden:
 * An impulsive plane change can alter RAAN directly, by burning away from the
   relative node. Algorithm 2 here does not use that freedom, exactly as Apa's
   does not: the transfers change (a, i) and the drift supplies RAAN. That keeps
-  the baseline comparable. `deployment.py` explores the general case.
+  the baseline comparable. `impulsive/deployment.py` explores the general case.
 
 References
 ----------
@@ -39,9 +39,10 @@ from dataclasses import dataclass
 
 import numpy as np
 from astro import secular_rates
+from burns import propellant_for
 from constants import J2, MU_EARTH, R_EARTH
-from maneuver import best_transfer, propellant_for
 from scipy.optimize import minimize
+from transfers import best_transfer
 
 
 def _leg_node_drift(transfer, inc_start, inc_end, mu, R_e):
@@ -51,7 +52,7 @@ def _leg_node_drift(transfer, inc_start, inc_end, mu, R_e):
     axis, sets the precession rate, and whose inclination is whatever the burns
     so far have produced. Over the hours an impulsive transfer lasts this is a
     fraction of a degree, but it is the same fraction of a degree that
-    `deployment.calibrate_transfer` has to measure and remove, so it belongs in
+    `impulsive.deployment.calibrate_transfer` has to measure and remove, so it belongs in
     the plan rather than in the residual.
 
     `transfer.turns` are unsigned magnitudes, because `best_transfer` is sized
@@ -94,7 +95,7 @@ def algorithm_1(
 ):
     """Impulsive transfer (a_i, i_i) -> (a_f, i_f) between circular orbits.
 
-    The impulsive analogue of `planner.algorithm_1`, with the same signature
+    The impulsive analogue of `lowthrust.planner.algorithm_1`, with the same signature
     ordering and the same three return values, so the two can be swapped. The
     plane change |i_f - i_i| is split optimally between the burns; RAAN is not
     targeted, and the returned Delta_Omega is the J2 drift the transfer
@@ -185,7 +186,7 @@ def algorithm_2(
 ):
     """Impulsive thrust-drift-thrust transfer with RAAN matching.
 
-    The impulsive analogue of `planner.algorithm_2`, following Apa's Algorithm 2
+    The impulsive analogue of `lowthrust.planner.algorithm_2`, following Apa's Algorithm 2
     step for step: leg 1 raises the spacecraft to the drift orbit, differential
     secular J2 precession between the drift orbit and the target plane supplies
     the RAAN change, and leg 3 inserts. The drift time follows from the RAAN gap
@@ -194,7 +195,7 @@ def algorithm_2(
 
     Drift parameters are inputs here; `optimize_drift_orbit` chooses them.
 
-    Units follow `planner.algorithm_2` exactly, which means the drag group is
+    Units follow `lowthrust.planner.algorithm_2` exactly, which means the drag group is
     kilometre-based and not SI: `rho_0` is kg/km^3 and `S` is km^2, so a 5 m^2
     spacecraft passes 5e-6 and a density of 1e-12 kg/m^3 passes 1e-3. Passing
     SI here understates the drift-phase drag compensation by 10^3 and nothing
@@ -259,7 +260,7 @@ def algorithm_2(
         (gap % (2 * np.pi)) / rate if rate > 0 else -((-gap) % (2 * np.pi)) / rate
     )
 
-    # 6-7: drag compensation over the drift, as in planner.algorithm_2
+    # 6-7: drag compensation over the drift, as in lowthrust.planner.algorithm_2
     f_d_2 = S * rho_0 * C_D / 2 * mu / (a_D * m_D) * np.exp(-(a_D - R_e) / H_0)
     Delta_V_2 = f_d_2 * Delta_t_2
 
@@ -335,7 +336,7 @@ def optimize_drift_orbit(
     is coarse but global; sweeping tof_max then traces the Pareto front.
 
     The grid is followed by a Nelder-Mead polish seeded inside the pocket it
-    located, matching `planner.optimize_drift_orbit` step for step. The parity
+    located, matching `lowthrust.planner.optimize_drift_orbit` step for step. The parity
     between the two modules is the whole point of this file, so the search has
     to be the same search and not merely the same formulation.
     """

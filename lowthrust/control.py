@@ -63,7 +63,7 @@ def edelbaum_open_loop(
 ):
     """Replay an Algorithm 1 beta profile open loop.
 
-    profile : the dictionary `planner.algorithm_1(..., return_details=True)`
+    profile : the dictionary `lowthrust.planner.algorithm_1(..., return_details=True)`
         returns, carrying t, beta, Omega and m arrays.
     eclipses : zero the throttle in shadow. The plan was timed with an
         orbit-averaged availability factor, so the arc it expected to fly is
@@ -157,7 +157,7 @@ def _element_directions(e, nu, E, theta, switch_softness=0.0):
     # most effective for inclination. Offsetting it does rotate the RAAN the
     # transfer arrives on, but costs inclination authority -- 60 degrees of
     # offset dropped the achieved inclination from 54.94 to 33.88. RAAN is
-    # bought with a separate phasing maneuver instead; see phasing.py.
+    # bought with a separate phasing maneuver instead; see lowthrust/phasing.py.
     swing = np.cos(theta)
     if switch_softness > 0.0:
         normal_sign = float(np.tanh(swing / switch_softness))

@@ -35,7 +35,7 @@ import argparse
 
 import numpy as np
 from constants import DAY_TO_SEC, G0
-from maneuver import (
+from sizing import (
     ELECTRIC_SPECIFIC_MASS,
     XENON_TANK_FRACTION,
     jet_power,
@@ -46,7 +46,7 @@ from maneuver import (
 IMPULSIVE_ISP = 320.0
 ELECTRIC_ISP = 3000.0
 ELECTRIC_ETA = 0.65
-# planner.algorithm_1 for the 300 km / 28.5 deg -> GPS transfer, as
+# lowthrust.planner.algorithm_1 for the 300 km / 28.5 deg -> GPS transfer, as
 # scenarios.gps_deployment prints it.
 ELECTRIC_DV = 8.4215          # km/s, essentially deadline-independent
 PAYLOAD = 400.0               # kg delivered to the slot, both branches

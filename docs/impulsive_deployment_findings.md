@@ -2,8 +2,8 @@
 
 Companion to [low_thrust_constellation_research.md](low_thrust_constellation_research.md),
 covering the `const-deployment` branch: impulsive deployment from a shared
-parking orbit into a prescribed Walker shell, implemented in `maneuver.py`,
-`deployment.py`, and `scenarios/gps_impulsive.py`.
+parking orbit into a prescribed Walker shell, implemented in `burns.py`,
+`transfers.py`, `sizing.py`, `impulsive/deployment.py`, and `scenarios/gps_impulsive.py`.
 
 Every claim below is labelled with where it comes from, because the two halves
 of this work have very different support. The deployment *architecture* follows
@@ -16,7 +16,7 @@ nine papers in `papers/` is about impulsive transfers.
 | **[T]** | Standard textbook result. Not yet in `papers/` — see [Reading to add](#reading-to-add) |
 | **[C]** | Course material (AA279B), citable indirectly |
 
-§7 attempts to validate `planner.py` (the low-thrust side) against the paper's
+§7 attempts to validate `lowthrust/planner.py` (the low-thrust side) against the paper's
 own published test case. It does not succeed, and says why.
 | **[M]** | Measured in this repository. No external source; reproduce with the command given |
 
@@ -127,7 +127,7 @@ $\Delta\theta$ up to a 180° worst case, and finds total fuel errors below 5% an
 applying it, and the inversion is a consequence of the equatorial parking
 geometry: RAAN is free here, so phasing is the only thing left to buy.
 
-The implemented two-burn phasing (`deployment.plan_phasing`) agrees with the
+The implemented two-burn phasing (`impulsive.deployment.plan_phasing`) agrees with the
 standard analytic two-impulse cost $2\hat a\,\Delta\theta/(3\Delta t)$ to four
 significant figures across $\Delta\theta \in [0.1°, 180°]$.
 
@@ -209,7 +209,7 @@ Two points worth making explicitly, because they are easy to state wrongly:
 ratio of 5.14. The 97 kg left over is not payload: it is burnout mass, payload
 *plus* the tanks, engine, pressurant and structure that carried the
 propellant, all of which arrive at the target orbit and none of which is a
-satellite. `maneuver.Stage` splits the two, charging inert mass at
+satellite. `sizing.ChemicalStage` splits the two, charging inert mass at
 `INERT_FRACTION = 0.12` of propellant — representative of a storable
 bipropellant apogee stage, where 0.10-0.15 is the usual band. That fraction is
 an engineering assumption with no source in `papers/`, and the payload numbers
@@ -225,7 +225,7 @@ Two consequences:
 
 - **The tight end of the §6.6 front is not flyable at all.** The single-stage
   ceiling is $\Delta v_{max} = I_{sp} g_0 \ln(1 + 1/f) = 7009$ m/s
-  (`maneuver.max_stage_delta_v`), and the 1-day point's 7188 m/s sits past it:
+  (`sizing.max_stage_delta_v`), and the 1-day point's 7188 m/s sits past it:
   the vehicle is entirely propellant and tankage.
 - **Inverted, the architecture does not close for a real payload.** Delivering
   a GPS IIF-class 1630 kg satellite through the 60-day front's 4004 m/s needs
@@ -248,7 +248,7 @@ are measured here **[M]**.
 A patched-two-body plan does not fly as planned. Each correction is obtained by
 propagating the transfer under J2 + drag, measuring the miss, and biasing the
 aim point (identity Jacobian; converges in ~4 iterations because an apsis target
-moves its own apsis nearly one-for-one). `deployment.calibrate_transfer`.
+moves its own apsis nearly one-for-one). `impulsive.deployment.calibrate_transfer`.
 
 | Correction | Magnitude | Error if skipped |
 |---|---|---|
@@ -354,13 +354,13 @@ the direct generalization of the equatorial line-of-nodes case.
 Verified in two-body against the propagator over four parking/target RAAN
 combinations: **inclination error 0.00000°, RAAN error 0.00000°**, e ~ 1e-16,
 arrival argument of latitude matching $u_f + 180°$ exactly.
-`maneuver.target_plane` performs the exact plane-targeting insertion and refuses
+`burns.target_plane` performs the exact plane-targeting insertion and refuses
 to execute off the intersection line, where no burn could reach the target plane
 at any cost.
 
 ### 6.3 Impulsive mirror of Apa's Algorithms 1 and 2 **[P]** + **[M]**
 
-`impulsive_planner.py` mirrors `planner.py` function for function. The
+`impulsive/planner.py` mirrors `lowthrust/planner.py` function for function. The
 three-phase thrust–drift–thrust decomposition, the RAAN-matching drift time, the
 drift drag compensation, and the drift-orbit optimization are **Apa's**; only the
 powered arc is swapped, patched-conic impulsive in place of averaged Edelbaum.
@@ -420,12 +420,12 @@ the planner drifts an entire revolution to achieve nothing. Plane 0 above shows
 it: **50.6 days of drift to save nothing**, when departing immediately costs
 3986 m/s in 0.2 days.
 
-`planner.py:algorithm_2` carries the identical convention, so the **low-thrust
+`lowthrust/planner.py:algorithm_2` carries the identical convention, so the **low-thrust
 branch has this too** and its drift times should be re-checked wherever a target
 plane starts nearly aligned.
 
-Resolution adopted: `impulsive_planner.algorithm_2` is left **faithful to the
-paper**, so it stays diffable against `planner.py`, and the caller takes
+Resolution adopted: `impulsive.planner.algorithm_2` is left **faithful to the
+paper**, so it stays diffable against `lowthrust/planner.py`, and the caller takes
 `min(direct, drift)` per plane. That alone drops deployment from **50.6 to 42.2
 days at the same total Δv**, because plane 0 departs immediately and plane 1
 (needing 300° of retrograde drift) becomes the critical path.
@@ -466,7 +466,7 @@ Four things this run establishes:
   the semimajor axis with `target_axis`, which also zeroes radial velocity and
   so re-circularizes the orbit at every burn. That cost 83.5 m/s instead of
   13.7 — more than 30× the drag it was compensating — purely as an artifact of
-  the burn choice. `maneuver.target_energy` adds energy along the velocity
+  the burn choice. `burns.target_energy` adds energy along the velocity
   instead. A reminder that a station-keeping budget can be dominated by how
   the burn is specified rather than by the perturbation.
 - **Both branches are calibrated.** The direct path, which `--plane 0`
@@ -539,11 +539,11 @@ separately.
 
 ---
 
-## 7. Attempting to validate `planner.py` against Apa's test case 1
+## 7. Attempting to validate `lowthrust/planner.py` against Apa's test case 1
 
 `python -m scenarios.apa_reproduction --samples 20 181`
 
-**Outcome: `planner.py` is not validated.** The reproduction runs end to end but
+**Outcome: `lowthrust/planner.py` is not validated.** The reproduction runs end to end but
 does not match the paper, and the reason is now narrow and checkable.
 
 ### 7.1 The paper's data extracts cleanly **[P]**
@@ -606,7 +606,7 @@ the sequence then dead-ends, see §7.4.
 > The `--no-polish` flag exists because of this table. The polish had become
 > unconditional, so the command printed at the head of §7 dead-ended at leg 11
 > and produced no totals at all — the numbers above were not reproducible from
-> the committed code. `planner.optimize_drift_orbit` now takes `polish`, and
+> the committed code. `lowthrust.planner.optimize_drift_orbit` now takes `polish`, and
 > the dead-end path reports its partial totals and why it stopped instead of
 > returning `None` silently. The default grid is also `(20, 181)` now: the
 > old `(25, 15)` default is a 12.9° scan in `i_D` against a feasible pocket
@@ -624,7 +624,7 @@ from 70 to over 40,000 days across 1.4° of `i_D`. Consequences:
 | 1° | feasible, but ~10% of the delta-v left on the table |
 | 0.05°, leg 11 | 3034 m/s against the 1° grid's 3406 m/s |
 
-`planner.optimize_drift_orbit` therefore uses a grid for globality — a local
+`lowthrust.planner.optimize_drift_orbit` therefore uses a grid for globality — a local
 method started on the wrong side of the modulo discontinuity in the drift time
 converges to the wrong branch — followed by a Nelder-Mead polish seeded inside
 the pocket the grid located. Apa uses `fmincon` interior-point.
@@ -681,7 +681,7 @@ They do not.
 
 So the residual is not optimizer quality and not grid resolution — both were
 eliminated above. Either Problem 2 carries a term that penalises long drifts
-which is not in `planner.algorithm_2`, or the `ToF_opt` that reaches Problem 4
+which is not in `lowthrust.planner.algorithm_2`, or the `ToF_opt` that reaches Problem 4
 is not the quantity computed here. The place to look is §4 (cost-array
 computation) and §6.1 of the paper, in how `ΔV_opt` and `ToF_opt` are defined
 and fed to Problem 4.
@@ -735,7 +735,7 @@ To cite §3 properly. None of these are in `papers/` yet.
 | Impulsive **and** low-thrust element-change requirements; source of Apa Eq. (15) | **Edelbaum (1961)**, "Propulsion Requirements for Controllable Satellites," *ARS Journal* 31(8), 1079–1089. Covers high-thrust chemical as well as low thrust, and minimum-fuel small simultaneous changes to quasi-circular elements — the single best bridge between `papers/` and the impulsive side |
 | Apa's Assumption 2 | Edelbaum (1964), "Optimum Low-Thrust Rendezvous and Station Keeping," *AIAA J.* 2(7), 1196–1201 |
 | Walker constellation definition (used in `sim.walker`, cited nowhere) | Walker (1984), "Satellite Constellations," *JBIS* |
-| Stage inert mass fraction (`maneuver.INERT_FRACTION`, assumed 0.12) | Humble, Henry & Larson, *Space Propulsion Analysis and Design*, stage sizing chapter; or Wertz & Larson, *SMAD*, mass budget tables. Needed to put §3's payload numbers on a citable footing |
+| Stage inert mass fraction (`sizing.INERT_FRACTION`, assumed 0.12) | Humble, Henry & Larson, *Space Propulsion Analysis and Design*, stage sizing chapter; or Wertz & Larson, *SMAD*, mass budget tables. Needed to put §3's payload numbers on a citable footing |
 | Mean vs osculating elements (§4) | Brouwer (1959), *Astronomical Journal*; Kozai (1959) |
 
 Priority: **Edelbaum (1961)** first — it is already in Apa's bibliography, it
@@ -751,7 +751,7 @@ Also carried one line each, with the low-thrust work, in
 [low_thrust_constellation_research.md § Next branch](low_thrust_constellation_research.md#next-branch-work-items).
 
 1. **Resolve the Apa Eq. (15) factor of 2** against Edelbaum (1961). §2.4.
-2. **Justify the stage inert fraction.** `maneuver.INERT_FRACTION = 0.12` has
+2. **Justify the stage inert fraction.** `sizing.INERT_FRACTION = 0.12` has
    no source in `papers/`, and every payload number in §3 and §6.6 scales
    directly with it.
 3. **Replace the empirical osculating/mean offset** with a Brouwer
@@ -777,19 +777,19 @@ Also carried one line each, with the low-thrust work, in
    realistic injection dispersion.
 8. **Resolve the Apa reproduction.** Re-read the paper's Sects. 4 and 6.1 to
    find why its per-leg times sit below the cap when the formulation
-   implemented here pins them to it. Until that is settled `planner.py` is
+   implemented here pins them to it. Until that is settled `lowthrust/planner.py` is
    unvalidated, and every low-thrust number in this repository rests on it.
    §7.5.
 9. **Compare against low thrust.** §6.6 is the curve to lay over the
    low-thrust branch. The orbit is no longer the obstacle:
-   `control.ruggiero_feedback` closes to 20198 km, e = 1e-4, i = 54.94 deg by
+   `lowthrust.control.ruggiero_feedback` closes to 20198 km, e = 1e-4, i = 54.94 deg by
    day 60, against the open-loop law's e = 0.15 and i = 50.7 deg. What blocks
    the comparison now is **slot phase**, still uncontrolled at 162 deg, and
    the absence of an inert-mass model on the low-thrust side.
-10. ~~**Validating `planner.py` would not fix that.**~~ **Borne out.** The
+10. ~~**Validating `lowthrust/planner.py` would not fix that.**~~ **Borne out.** The
    e = 0.15 failure was model adequacy, not implementation: the averaged
    quasi-circular model has no eccentricity state to get wrong, and
-   closed-loop steering fixed it without touching `planner.py`. Item 8 stands
+   closed-loop steering fixed it without touching `lowthrust/planner.py`. Item 8 stands
    on its own terms, but `avg.py` now supplies independent corroboration —
    an unrelated averaged model reproducing a *different* paper's published
    case (Kluever Case A, 2.8% on time, 0.7% on mass ratio).

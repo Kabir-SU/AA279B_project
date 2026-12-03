@@ -28,8 +28,8 @@ from constants import (
     MU_EARTH,
     R_EARTH,
 )
-from control import edelbaum_open_loop, ruggiero_feedback
-from planner import algorithm_1, make_w_ecl
+from lowthrust.control import edelbaum_open_loop, ruggiero_feedback
+from lowthrust.planner import algorithm_1, make_w_ecl
 from plots import finish_plots, plot_target_constellation, summary
 from scipy.integrate import trapezoid
 from sim import Satellite, Simulator, Thruster, walker
@@ -164,7 +164,7 @@ def close_slot_phase(sats, times, states, targets, end, window):
     omits true-anomaly targeting", Varga's Q-law "leaves final anomaly free"
     -- and Apa's drift-orbit optimization likewise neglects phasing cost and
     estimates it afterwards (Sect. 6.5.2). So phase is a separate stage, the
-    low-thrust counterpart of `deployment.plan_phasing`.
+    low-thrust counterpart of `impulsive.deployment.plan_phasing`.
 
     It works because phase and RAAN respond very differently to the same
     knob. Both are driven by a semimajor-axis offset, but at GPS altitude
@@ -174,7 +174,7 @@ def close_slot_phase(sats, times, states, targets, end, window):
 
     Returns (times, states) for the stage, continuing from `states[..., -1]`.
     """
-    from phasing import make_phasing_commands, plan_phase_trapezoid
+    from lowthrust.phasing import make_phasing_commands, plan_phase_trapezoid
 
     _, u_rate = target_rates()
     n_target = np.sqrt(MU_EARTH / GPS_A**3)

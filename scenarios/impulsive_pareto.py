@@ -27,14 +27,10 @@ from dataclasses import dataclass
 import numpy as np
 from astro import latitude_rate, plane_angle, wrap_to_pi
 from constants import DAY_TO_SEC, LEO_RHO_0, LEO_SCALE_HEIGHT, R_EARTH
-from deployment import PhasingInfeasible, plan_phasing
-from impulsive_planner import optimize_drift_orbit
-from maneuver import (
-    INERT_FRACTION,
-    hohmann_split,
-    max_stage_delta_v,
-    payload_for_wet_mass,
-)
+from impulsive.deployment import PhasingInfeasible, plan_phasing
+from impulsive.planner import optimize_drift_orbit
+from sizing import INERT_FRACTION, max_stage_delta_v, payload_for_wet_mass
+from transfers import hohmann_split
 
 PARKING_A = R_EARTH + 300.0
 PARKING_I = np.deg2rad(28.5)

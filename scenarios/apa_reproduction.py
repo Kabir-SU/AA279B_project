@@ -1,9 +1,9 @@
-"""Reproduce Apa et al.'s test case 1 to validate planner.py against the paper.
+"""Reproduce Apa et al.'s test case 1 to validate lowthrust/planner.py against the paper.
 
 Run: python -m scenarios.apa_reproduction            # grid + polish
     python -m scenarios.apa_reproduction --no-polish  # grid only
 
-This checks whether planner.algorithm_1/algorithm_2 implement the published
+This checks whether lowthrust.planner.algorithm_1/algorithm_2 implement the published
 algorithms correctly, by re-walking the optimal visiting sequence the paper
 reports and comparing total propellant and time of flight against its own
 numbers. It is an implementation check and nothing more: both sides are the
@@ -37,7 +37,7 @@ from itertools import pairwise
 import numpy as np
 from astro import secular_rates
 from constants import DAY_TO_SEC, G0, R_EARTH
-from planner import make_w_ecl, optimize_drift_orbit
+from lowthrust.planner import make_w_ecl, optimize_drift_orbit
 from sun import sun_direction_eci
 
 # Table 1: (a [km], i [deg], RAAN [deg]) at the mission start epoch.
@@ -57,7 +57,7 @@ T_MAX = 0.236
 C_D = 2.0
 S_REF = 1.5e-6  # 1.5 m^2 in km^2
 
-# Table 3. rho_0 is given in kg/m^3; planner.algorithm_2 wants kg/km^3.
+# Table 3. rho_0 is given in kg/m^3; lowthrust.planner.algorithm_2 wants kg/km^3.
 RHO_0 = 2.34e-13 * 1e9
 H_0 = 687.00
 A_D_BOUNDS = (6728.14, 7378.14)

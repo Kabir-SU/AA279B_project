@@ -1,6 +1,6 @@
 """Edelbaum open-loop steering: what the yaw angle does, and why it fails here.
 
-Mechanism from `planner.algorithm_1` (cheap, recomputed at build time);
+Mechanism from `lowthrust.planner.algorithm_1` (cheap, recomputed at build time);
 evidence from the Cape -> SSO open-loop propagation cached in data/cape.json.
 """
 
@@ -39,7 +39,7 @@ def rtn_basis(pts):
 
     The normal comes from the cross product of successive position vectors,
     which is exact for a Keplerian arc, and the tangent is normal x radial --
-    the same definition `control.rtn_frame` uses. So the ECI thrust direction
+    the same definition `lowthrust.control.rtn_frame` uses. So the ECI thrust direction
     is reconstructed from the stored RTN components without needing velocity.
     """
     r_hat = pts / np.linalg.norm(pts, axis=1, keepdims=True)
@@ -300,7 +300,7 @@ angle. Thrust along-track, then yaw out of the plane by &beta;. The along-track
 component <code>cos&nbsp;&beta;</code> buys semimajor axis; the out-of-plane
 component <code>sin&nbsp;&beta;</code> buys inclination. One number does both
 jobs, and the optimal &beta; changes slowly as the transfer proceeds.</p>
-<p><code>planner.algorithm_1</code> produces that &beta; profile in closed form
+<p><code>lowthrust.planner.algorithm_1</code> produces that &beta; profile in closed form
 from the initial and final speeds and the plane change required &mdash; no
 shooting, no optimizer. For the Cape&nbsp;Canaveral transfer below it plans
 <strong>{dv:.2f}&nbsp;km/s</strong> over
@@ -311,7 +311,7 @@ what makes it expensive.</p>""",
 
         figure(fig_plan(profile, duration),
                "The whole plan is the top trace. Everything below it follows from that one "
-               "angle. Computed live by <code>planner.algorithm_1</code> each time this page "
+               "angle. Computed live by <code>lowthrust.planner.algorithm_1</code> each time this page "
                "is built, so it cannot drift from the planner."),
 
         f"""<p>Two things in that first panel are worth stopping on.</p>
@@ -346,7 +346,7 @@ one side of the orbit and you tilt the plane one way, push north on the
 <em>other</em> side and you tilt it straight back. Thrust steadily out of plane
 for a full revolution and the inclination change cancels to nothing.</p>
 <p>So the law flips the sign of the normal component every half revolution. This
-is the part that is not in the paper: <code>control.edelbaum_direction</code>
+is the part that is not in the paper: <code>lowthrust.control.edelbaum_direction</code>
 takes the reversal on
 <code>sign(r&#770;&nbsp;&middot;&nbsp;node&nbsp;axis)</code>, using the
 <em>planned</em> node from the profile rather than the instantaneous ascending
@@ -378,7 +378,7 @@ the plan. On the day-45 epoch, where &beta; has gone past 90&deg;, they lean
                "node. Gaps are eclipse."),
 
         """<h2>What it actually achieves</h2>
-<p>The law is open loop. <code>control.edelbaum_open_loop</code> interpolates
+<p>The law is open loop. <code>lowthrust.control.edelbaum_open_loop</code> interpolates
 &beta; and the node out of the stored profile and replays them; nothing reads
 the spacecraft's actual orbit back. So the interesting question is how far the
 flown trajectory drifts from the plan it is replaying.</p>""",

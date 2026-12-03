@@ -410,7 +410,7 @@ def plan_phase_trapezoid(parking, target_delta_theta, t_window, thrust_params,
                          mass_start):
     """Trapezoid in semimajor axis that buys along-track phase.
 
-    The low-thrust counterpart of `deployment.plan_phasing`, and the second
+    The low-thrust counterpart of `impulsive.deployment.plan_phasing`, and the second
     stage of the architecture Apa uses: its drift-orbit optimization
     neglects phasing cost and estimates it afterwards (Sect. 6.5.2), so
     plane first, slot second. A separate stage is needed because the

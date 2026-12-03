@@ -17,7 +17,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from astro import cart_to_coe
 from constants import DAY_TO_SEC, JD_J2000, MU_EARTH, R_EARTH
-from phasing import (
+from lowthrust.phasing import (
     j2_omega_dot,
     make_phasing_commands,
     phasing_thruster,
@@ -52,7 +52,7 @@ def run(show=True, constant_accel=False, ms=False):
 
     targets = np.deg2rad(TARGET_DELTA_RAAN_DEG)
     if ms:
-        from phasing_ms import plan_trapezoid_ms
+        from lowthrust.phasing_ms import plan_trapezoid_ms
         print(f"[1/3] MS planner — per-sat 2D root-find with real sim ({len(targets)} sats, "
               f"T_total={T_TOTAL/DAY_TO_SEC:.1f} d, eclipse={ECLIPSE})")
         plan = plan_trapezoid_ms(PARKING, targets, T_TOTAL, THRUST_PARAMS, MASS_0,

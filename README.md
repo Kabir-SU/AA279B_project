@@ -61,7 +61,7 @@ below which it returns zero. Mass is depleted in the propagator and stops at `dr
 
 ## Impulsive deployment
 
-`maneuver.py` and `deployment.py` plan optimal impulsive deployment from a shared
+`transfers.py`, `burns.py` and `impulsive/deployment.py` plan optimal impulsive deployment from a shared
 parking orbit into a Walker shell. `scenarios/gps_impulsive.py` runs it:
 
 ```bash
@@ -133,13 +133,15 @@ Then: `python -m scenarios.my_scenario`.
 | `astro.py` | Classical ↔ Cartesian element conversions, Kepler solver, PQW rotations |
 | `dynamics.py` | Vectorized accelerations: central body + J2 + drag |
 | `sim.py` | `Satellite`, `walker()`, `Simulator.propagate()` |
-| `maneuver.py` | Impulsive burns, targeted burn commands, Hohmann/bielliptic plane-split transfers |
-| `deployment.py` | Walker slots, departure/phasing optimization, transfer calibration, slot assignment |
-| `planner.py` | Averaged low-thrust planning: Edelbaum powered arcs, Apa Algorithms 1-2, drift-orbit optimization |
-| `impulsive_planner.py` | Impulsive mirror of `planner.py`, same architecture with patched-conic arcs |
-| `control.py` | Thrust steering laws: the execution layer turning a plan into `(throttle, direction)` |
-| `phasing.py` | RAAN phasing by differential J2 drift: closed-form trapezoid in semimajor axis |
-| `phasing_ms.py` | Same, solved per satellite against the real sim; removes the closed form's bias |
+| `burns.py` | Impulsive burn primitive, targeted burn commands, Tsiolkovsky mass update |
+| `transfers.py` | Hohmann/bielliptic plane-split transfers and the burns that realize them |
+| `sizing.py` | Chemical and electric stage sizing at fixed delivered payload |
+| `impulsive/deployment.py` | Walker slots, departure/phasing optimization, transfer calibration, slot assignment |
+| `lowthrust/planner.py` | Averaged low-thrust planning: Edelbaum powered arcs, Apa Algorithms 1-2, drift-orbit optimization |
+| `impulsive/planner.py` | Impulsive mirror of `lowthrust/planner.py`, same architecture with patched-conic arcs |
+| `lowthrust/control.py` | Thrust steering laws: the execution layer turning a plan into `(throttle, direction)` |
+| `lowthrust/phasing.py` | RAAN phasing by differential J2 drift: closed-form trapezoid in semimajor axis |
+| `lowthrust/phasing_ms.py` | Same, solved per satellite against the real sim; removes the closed form's bias |
 | `avg.py` | Orbital-averaged Gauss VOP (Kluever) with quasi-circular steering and eclipse gating |
 | `optimize.py` | SLSQP over costate nodes on top of `avg.py`; minimum-time or minimum-fuel transfers |
 | `sun.py` | Low-precision Sun ephemeris (Vallado 4e Alg. 29) and cylindrical Earth-shadow test |
@@ -158,9 +160,9 @@ Then: `python -m scenarios.my_scenario`.
 - **Atmosphere**: Vallado Table 8-4 piecewise exponential, 0-1000 km. Returns zero above.
 - **Drag**: `a = -½ρ(C_dA/m)|v_rel|v_rel` with `v_rel = v − ω_⊕ × r` (toggle via `earth_rotation=False`).
 - **Walker**: standard T/P/F — RAAN spacing 360°/P, in-plane spacing 360°/(T/P), inter-plane phase F·360°/T.
-- **Steering**: `control.ruggiero_feedback` closes on target `a`, `e`, `i` from the
+- **Steering**: `lowthrust.control.ruggiero_feedback` closes on target `a`, `e`, `i` from the
   Gauss equations (Ruggiero Tables 1 and 4). RAAN is deliberately not controlled —
-  it is cheaper as a separate drift maneuver (`phasing.py`).
+  it is cheaper as a separate drift maneuver (`lowthrust/phasing.py`).
 
 ## Status
 
@@ -169,7 +171,7 @@ Then: `python -m scenarios.my_scenario`.
 | Impulsive deployment | Working, propagator-validated on all six planes |
 | Impulsive deployment with noise | Not started |
 | Low-thrust orbit change | **a, e, i work** under `ruggiero`: GPS reaches 20198 km / e = 1e-4 / 54.94 deg, Cape SSO 596.6 km / e = 9e-4 / 97.793 deg. Open-loop still ends at e = 0.15 (GPS) and decays outright on the 46 deg Cape transfer |
-| Low-thrust RAAN | Separate maneuver (`phasing.py`), not the controller. Closed form 1.4 deg worst, `--ms` 0.12 deg |
+| Low-thrust RAAN | Separate maneuver (`lowthrust/phasing.py`), not the controller. Closed form 1.4 deg worst, `--ms` 0.12 deg |
 | Low-thrust slot phase | Closed by a second drift stage (`--phase-days`): 162 deg -> **0.28 deg** in 40 d for 0.18 kg |
 | Averaged planning | `avg.py` reproduces Kluever Case A to 2.8% on time, 0.7% on mass ratio |
 | Low-thrust orbit change with noise | Not started |
