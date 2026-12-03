@@ -1,9 +1,10 @@
 """Orbit-averaged low-thrust MEE dynamics (Shannon 2024) with eclipse + dose.
 
 Averaged state (batch axis B first):
-    y = [p, f, g, h, k, ell, m, D]
+    y = [p, f, g, h, k, ell, m, D(, D_d)]
 ell is the mean longitude (fast variable, Shannon Sec. 4), D the accumulated
-radiation dose [rad(Si)].
+ionizing dose [rad(Si)] behind 5 g/cm^2 (Badavi), and optionally D_d the
+solar-array displacement damage dose [MeV/g] (mee/ddd_table.py).
 
 Thrust direction is the primer vector u = A^T lambda / |A^T lambda|
 (Shannon Eq. 30) with 5 costates lambda = (lp, lf, lg, lh, lk). The p row is
@@ -157,8 +158,9 @@ def rhs(t, y, lam, eta_cut, sc, cfg, diag=False, thrust=True):
     p, f, g, h, k = _guard(y)
     m = y[:, 6:7]
     B = y.shape[0]
+    ny = y.shape[1]
     if not thrust:
-        return _coast_rates(p, f, g, h, k, m, sc, cfg, cL, sL)
+        return _coast_rates(p, f, g, h, k, m, sc, cfg, cL, sL, ny)
 
     # Thrust quadrature: Gauss-Legendre over the sunlit arc when eclipsing,
     # periodic trapezoid over the full orbit otherwise. wq sums to the
@@ -200,20 +202,33 @@ def rhs(t, y, lam, eta_cut, sc, cfg, diag=False, thrust=True):
     duty = np.sum(w * delta, axis=1)
 
     raan_dot, lp_dot, ell_dot = j2_rates(p[:, 0], f[:, 0], g[:, 0], h[:, 0], k[:, 0])
-    wd = _weights(p, f, g, cL, sL)
-    r = p / (1.0 + f * cL + g * sL)
-    dose = np.sum(wd * env.dose_rate(r - R_EARTH, cfg.shield), axis=1)
+    dose, ddd = _dose_rates(p, f, g, h, k, cL, sL, cfg, ny)
 
     out = _assemble(avg + drag_rates(p, f, g, h, k, m, sc, cfg), p, f, g, h, k,
-                    raan_dot, lp_dot, ell_dot, dose)
+                    raan_dot, lp_dot, ell_dot, dose, ddd, ny)
     out[:, 6] = -sc.mdot * duty
     if diag:
         return out, {"duty": duty, "illum": np.sum(w, axis=1), "Lq": Lq, "uhat": uhat}
     return out
 
 
-def _assemble(avg, p, f, g, h, k, raan_dot, lp_dot, ell_dot, dose):
-    out = np.zeros((p.shape[0], 8))
+def _dose_rates(p, f, g, h, k, cL, sL, cfg, ny):
+    """Orbit-averaged TID rate [rad/s] (Badavi, altitude only) and, when the
+    state carries it (ny = 9), DDD rate [MeV/g/s] (ddd_table: altitude and
+    geographic latitude along the orbit, sin(lat) = 2 (h sin L - k cos L) / s2)."""
+    wd = _weights(p, f, g, cL, sL)
+    r = p / (1.0 + f * cL + g * sL)
+    dose = np.sum(wd * env.dose_rate(r - R_EARTH, cfg.shield), axis=1)
+    if ny < 9:
+        return dose, None
+    from mee import ddd_table
+    sin_lat = np.clip(2.0 * (h * sL - k * cL) / (1.0 + h * h + k * k), -1.0, 1.0)
+    ddd = np.sum(wd * ddd_table.rate(r - R_EARTH, np.rad2deg(np.arcsin(sin_lat))), axis=1)
+    return dose, ddd
+
+
+def _assemble(avg, p, f, g, h, k, raan_dot, lp_dot, ell_dot, dose, ddd=None, ny=8):
+    out = np.zeros((p.shape[0], ny))
     out[:, 0] = avg[:, 0]
     out[:, 1] = avg[:, 1] - g[:, 0] * lp_dot
     out[:, 2] = avg[:, 2] + f[:, 0] * lp_dot
@@ -221,15 +236,16 @@ def _assemble(avg, p, f, g, h, k, raan_dot, lp_dot, ell_dot, dose):
     out[:, 4] = avg[:, 4] + h[:, 0] * raan_dot
     out[:, 5] = ell_dot + avg[:, 6]
     out[:, 7] = dose
+    if ddd is not None:
+        out[:, 8] = ddd
     return out
 
 
-def _coast_rates(p, f, g, h, k, m, sc, cfg, cL, sL):
+def _coast_rates(p, f, g, h, k, m, sc, cfg, cL, sL, ny=8):
     raan_dot, lp_dot, ell_dot = j2_rates(p[:, 0], f[:, 0], g[:, 0], h[:, 0], k[:, 0])
-    r = p / (1.0 + f * cL + g * sL)
-    dose = np.sum(_weights(p, f, g, cL, sL) * env.dose_rate(r - R_EARTH, cfg.shield), axis=1)
+    dose, ddd = _dose_rates(p, f, g, h, k, cL, sL, cfg, ny)
     return _assemble(drag_rates(p, f, g, h, k, m, sc, cfg), p, f, g, h, k,
-                     raan_dot, lp_dot, ell_dot, dose)
+                     raan_dot, lp_dot, ell_dot, dose, ddd, ny)
 
 
 def wait(y, w, sc, cfg, history=False):
@@ -275,26 +291,29 @@ def coast(y, dt, cfg):
     out[:, 3] = h * np.cos(a1) - k * np.sin(a1)
     out[:, 4] = h * np.sin(a1) + k * np.cos(a1)
     out[:, 5] = y[:, 5] + ell_dot * dt
-    w = _weights(p[:, None], f[:, None], g[:, None], cL, sL)
-    r = p[:, None] / (1.0 + f[:, None] * cL + g[:, None] * sL)
-    out[:, 7] = y[:, 7] + np.sum(w * env.dose_rate(r - R_EARTH, cfg.shield), axis=1) * dt
+    dose, ddd = _dose_rates(p[:, None], f[:, None], g[:, None], h[:, None], k[:, None], cL, sL, cfg, y.shape[1])
+    out[:, 7] = y[:, 7] + dose * dt          # rates frozen over the coast (final orbit)
+    if ddd is not None:
+        out[:, 8] = y[:, 8] + ddd * dt
     return out
 
 
 def propagate(y0, w, dt, lam_nodes, eta_nodes, t_end, sc, cfg, history=False, r_floor=None):
     """Wait -> thrust arc -> coast. All times in seconds.
 
-    y0        : (8,) or (B, 8) initial averaged state at t = 0
+    y0        : (8,) or (B, 8) initial averaged state at t = 0; (9,) adds the
+                displacement damage dose D_d [MeV/g] as y[8]
     w, dt     : (B,) wait and thrust-arc durations
     lam_nodes : (B, n_nodes, 5) costate nodes, evenly spaced in arc time
     eta_nodes : (B, n_nodes) effectivity cut-offs (ignored unless cfg.use_eta)
     t_end     : (B,) final epoch, or None to stop at the end of the arc
-    r_floor   : [km] perigee floor; if given, a 9th column is appended to y_end:
+    r_floor   : [km] perigee floor; if given, an extra last column is appended to y_end:
                 sum over RK4 steps of h[day] * max(0, (r_floor - r_p) / 100 km)^2
-    Returns y_end (B, 8 or 9) and, with history=True, a dict of time histories.
+    Returns y_end (B, ny [+1]) and, with history=True, a dict of time histories.
     """
     B = w.shape[0]
-    y = np.broadcast_to(np.asarray(y0, dtype=float), (B, 8)).copy()
+    y0 = np.asarray(y0, dtype=float)
+    y = np.broadcast_to(y0, (B, y0.shape[-1])).copy()
     if history:
         y, t_wait, y_wait = wait(y, w, sc, cfg, history=True)
     else:
@@ -305,7 +324,7 @@ def propagate(y0, w, dt, lam_nodes, eta_nodes, t_end, sc, cfg, history=False, r_
 
     if history:
         ts = np.empty((B, N + 1))
-        ys = np.empty((B, N + 1, 8))
+        ys = np.empty((B, N + 1, y.shape[1]))
         duty = np.empty((B, N + 1))
         ts[:, 0], ys[:, 0] = w, y
     viol = np.zeros(B)

@@ -144,8 +144,8 @@ def j2_rates(p, f, g, h, k):
 class Model:
     """Static configuration (closed over by jit)."""
 
-    def __init__(self, sc, cfg):
-        self.sc, self.cfg = sc, cfg
+    def __init__(self, sc, cfg, ny=8):
+        self.sc, self.cfg, self.ny = sc, cfg, ny            # ny = 9 carries D_d (ddd_table)
         n = cfg.n_L
         self.L = jnp.asarray(2.0 * np.pi * np.arange(n) / n)
         xg, wg = np.polynomial.legendre.leggauss(n)
@@ -180,20 +180,27 @@ class Model:
         w, _ = self.weights(p, f, g)
         return jnp.einsum("n,nij,nj->i", w, gve(p, f, g, h, k, L), a)
 
-    def assemble(self, avg, p, f, g, h, k, dose, mdot):
+    def assemble(self, avg, p, f, g, h, k, doses, mdot):
         raan_dot, lp_dot, ell_dot = j2_rates(p, f, g, h, k)
         return jnp.stack([avg[0], avg[1] - g * lp_dot, avg[2] + f * lp_dot,
                           avg[3] - k * raan_dot, avg[4] + h * raan_dot,
-                          ell_dot + avg[6], -mdot, dose])
+                          ell_dot + avg[6], -mdot, *doses])
 
-    def dose(self, p, f, g):
+    def doses(self, p, f, g, h, k):
+        """[TID rate] or [TID rate, DDD rate] orbit-averaged (as averaged._dose_rates)."""
         w, r = self.weights(p, f, g)
-        return jnp.sum(w * dose_rate(r - R_EARTH, self.cfg.shield))
+        out = [jnp.sum(w * dose_rate(r - R_EARTH, self.cfg.shield))]
+        if self.ny > 8:
+            from mee import ddd_table
+            L = self.L
+            sl = jnp.clip(2.0 * (h * jnp.sin(L) - k * jnp.cos(L)) / (1.0 + h * h + k * k), -0.999999, 0.999999)
+            out.append(jnp.sum(w * ddd_table.rate(r - R_EARTH, jnp.rad2deg(jnp.arcsin(sl)), xp=jnp)))
+        return out
 
     def coast_rates(self, y):
         p, f, g, h, k = self.guard(y)
         return self.assemble(self.drag(p, f, g, h, k, y[6]), p, f, g, h, k,
-                             self.dose(p, f, g), 0.0)
+                             self.doses(p, f, g, h, k), 0.0)
 
     def rhs(self, t, y, lam, eta_cut):
         sc, cfg = self.sc, self.cfg
@@ -221,19 +228,21 @@ class Model:
         avg = jnp.einsum("n,nij,nj->i", w * acc * delta, G, uhat)
         duty = jnp.sum(w * delta)
         return self.assemble(avg + self.drag(p, f, g, h, k, m), p, f, g, h, k,
-                             self.dose(p, f, g), sc.mdot * duty)
+                             self.doses(p, f, g, h, k), sc.mdot * duty)
 
     def coast(self, y, dt):
         raan_dot, lp_dot, ell_dot = j2_rates(*y[:5])
         a1, a2 = raan_dot * dt, lp_dot * dt
         f, g, h, k = y[1], y[2], y[3], y[4]
-        return y.at[1].set(f * jnp.cos(a2) - g * jnp.sin(a2)).at[2].set(f * jnp.sin(a2) + g * jnp.cos(a2)) \
-                .at[3].set(h * jnp.cos(a1) - k * jnp.sin(a1)).at[4].set(h * jnp.sin(a1) + k * jnp.cos(a1)) \
-                .at[5].add(ell_dot * dt).at[7].add(self.dose(y[0], y[1], y[2]) * dt)
+        d = self.doses(y[0], f, g, h, k)
+        y = y.at[1].set(f * jnp.cos(a2) - g * jnp.sin(a2)).at[2].set(f * jnp.sin(a2) + g * jnp.cos(a2)) \
+             .at[3].set(h * jnp.cos(a1) - k * jnp.sin(a1)).at[4].set(h * jnp.sin(a1) + k * jnp.cos(a1)) \
+             .at[5].add(ell_dot * dt).at[7].add(d[0] * dt)
+        return y.at[8].add(d[1] * dt) if self.ny > 8 else y
 
     # -- mission -----------------------------------------------------------
     def propagate(self, y0, w, dt, lam_nodes, eta_nodes, t_end, r_floor):
-        """Returns [y_end (8), perigee violation]."""
+        """Returns [y_end (ny), perigee violation]."""
         cfg = self.cfg
         if self.sc.cd_area > 0.0:
             hw = w / cfg.n_wait
@@ -298,11 +307,13 @@ def _compiled(prob):
     problem's static structure so a worker compiles each kind of solve once."""
     from mee import nlp
     keys = tuple(prob.targets)
+    ny = len(prob.y0)
     key = (prob.objective, keys, prob.free_w, prob.n_nodes, prob.cfg, prob.sc,
-           prob.t_end is not None, prob.dose_max is not None, prob.rp_floor_alt is not None)
+           prob.t_end is not None, prob.dose_max is not None, prob.rp_floor_alt is not None,
+           prob.ddd_max is not None, ny)
     if key in _CACHE:
         return _CACHE[key]
-    model = Model(prob.sc, prob.cfg)
+    model = Model(prob.sc, prob.cfg, ny)
     n, free_w, use_eta = prob.n_nodes, prob.free_w, prob.cfg.use_eta
     S = nlp.OBJ_SCALE
 
@@ -324,6 +335,8 @@ def _compiled(prob):
             obj = (P["y0"][6] - Y[6]) / S["fuel"]
         elif prob.objective == "dose":
             obj = Y[7] / S["dose"]
+        elif prob.objective == "ddd":
+            obj = Y[8] / S["ddd"]
         else:
             obj = 0.0 * dt
         T = P["targets"]
@@ -344,8 +357,10 @@ def _compiled(prob):
             ineq.append((t_end - w - dt) / DAY_TO_SEC / 100.0)
         if key[7]:
             ineq.append((P["dose_max"] - Y[7]) / S["dose"])
+        if key[9]:
+            ineq.append((P["ddd_max"] - Y[8]) / S["ddd"])
         if key[8]:
-            ineq.append((nlp.RP_VIOL_MAX - Y[8]) / nlp.RP_VIOL_MAX)
+            ineq.append((nlp.RP_VIOL_MAX - Y[ny]) / nlp.RP_VIOL_MAX)
         return jnp.concatenate([jnp.atleast_1d(obj), jnp.stack(res), jnp.stack(ineq) if ineq else jnp.zeros(0)])
 
     fns = (jax.jit(outputs), jax.jit(jax.jacrev(outputs)), len(keys))
@@ -358,6 +373,7 @@ def _params(prob):
             "targets": {k: jnp.asarray(float(v)) for k, v in prob.targets.items()},
             "t_end": jnp.asarray(float(prob.t_end or 0.0)),
             "dose_max": jnp.asarray(float(prob.dose_max or 0.0)),
+            "ddd_max": jnp.asarray(float(prob.ddd_max or 0.0)),
             "w_fixed": jnp.asarray(float(prob.w_fixed or 0.0)),
             "r_floor": jnp.asarray(R_EARTH + float(prob.rp_floor_alt or -1e4))}
 

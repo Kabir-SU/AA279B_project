@@ -20,7 +20,7 @@ from astro import wrap_to_pi
 from mee import averaged as av
 
 FD_STEP = {"w": 1e-5, "dt": 1e-5, "lam": 1e-6, "eta": 1e-5}
-OBJ_SCALE = {"time": 100.0, "fuel": 100.0, "dose": 100.0}   # days, kg, rad
+OBJ_SCALE = {"time": 100.0, "fuel": 100.0, "dose": 100.0, "ddd": 1e9}   # days, kg, rad, MeV/g
 # Perigee floor on the thrust arc: the Badavi dose table stops at 200 km.
 # (Without drag and without a floor, min-dose solutions dove below the
 # surface.) Allowed violation measure, see averaged.propagate: 1e-3 ~ 3 km
@@ -40,7 +40,8 @@ class Problem:
     t_end: float = None                 # T_ops [s]; None -> stop at arc end
     n_nodes: int = 6
     w_fixed: float = None               # [s]; None -> w is a decision variable
-    dose_max: float = None              # [rad] epsilon-constraint
+    dose_max: float = None              # [rad] epsilon-constraint on TID (y[7])
+    ddd_max: float = None               # [MeV/g] epsilon-constraint on D_d (y[8], 9-state only)
     dt_bounds: tuple = (20.0, 400.0)    # days
     rp_floor_alt: float = RP_FLOOR_ALT  # [km]; None disables the perigee floor
     name: str = ""
@@ -123,6 +124,8 @@ class Problem:
             return (self.y0[6] - Y[:, 6]) / OBJ_SCALE["fuel"]
         if self.objective == "dose":
             return Y[:, 7] / OBJ_SCALE["dose"]
+        if self.objective == "ddd":
+            return Y[:, 8] / OBJ_SCALE["ddd"]
         return np.zeros(Z.shape[0])                       # "none": feasibility only
 
     def ineq_vals(self, Z, Y):
@@ -132,8 +135,10 @@ class Problem:
             out.append((self.t_end - w - dt) / DAY_TO_SEC / 100.0)
         if self.dose_max is not None:
             out.append((self.dose_max - Y[:, 7]) / OBJ_SCALE["dose"])
+        if self.ddd_max is not None:
+            out.append((self.ddd_max - Y[:, 8]) / OBJ_SCALE["ddd"])
         if self.rp_floor_alt is not None:
-            out.append((RP_VIOL_MAX - Y[:, 8]) / RP_VIOL_MAX)
+            out.append((RP_VIOL_MAX - Y[:, len(self.y0)]) / RP_VIOL_MAX)
         return np.stack(out, axis=1) if out else np.zeros((Z.shape[0], 0))
 
 
@@ -237,14 +242,16 @@ def summarize(prob, z, **info):
         name=prob.name, z=z, objective=prob.objective, use_eta=prob.cfg.use_eta,
         w=float(w[0]), dt=float(dt[0]), lam_nodes=lam[0], eta_nodes=eta[0],
         t_end=prob.t_end if prob.t_end is not None else float(w[0] + dt[0]),
-        y0=np.asarray(prob.y0, float), y_dep=y_dep, y_arr=y_arr, y_end=Y[0, :8],
+        y0=np.asarray(prob.y0, float), y_dep=y_dep, y_arr=y_arr, y_end=Y[0, :len(prob.y0)],
         t_arc=hist["t_arc"][0], y_arc=hist["y_arc"][0], duty=hist["duty"][0],
         t_wait=hist["t_wait"][0], y_wait=hist["y_wait"][0], cd_area=prob.sc.cd_area,
         fuel=float(prob.y0[6] - Y[0, 6]), dose=float(Y[0, 7]),
         dose_transfer=float(y_arr[7] - y_dep[7]),
         resid=res, resid_norm=float(np.linalg.norm(res)),
         perigee_min_alt=float(rp_min - R_EARTH),
-        perigee_viol=float(Y[0, 8]) if Y.shape[1] > 8 else 0.0,
+        perigee_viol=float(Y[0, len(prob.y0)]) if Y.shape[1] > len(prob.y0) else 0.0,
+        ddd=float(Y[0, 8]) if len(prob.y0) > 8 else np.nan,
+        ddd_max=np.nan if prob.ddd_max is None else prob.ddd_max,
         thrust_N=prob.sc.thrust_N, isp_s=prob.sc.isp_s, jd0=prob.cfg.jd0,
         dose_max=np.nan if prob.dose_max is None else prob.dose_max,
         target_keys=np.array(sorted(prob.targets)), **prob.meta,

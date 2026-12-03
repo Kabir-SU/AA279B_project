@@ -31,30 +31,32 @@ Branch `mee-averaging`, local only, not pushed. Sections, newest first:
 
 | deployment | case | P/P₀ at arrival: mean (worst) | impulse assumed but not delivered: mean (max) | D_d in on-station years | proton share | optimizer's 5 g/cm² TID |
 |---|---|---|---|---|---|---|
-| GPS (LEO 500 km) | min-fuel | 0.873 (0.858) | 6.8 % (7.6 %) | 8.0 yr | 97 % | 1064 rad |
-| GPS | knee | 0.875 (0.859) | 6.5 % (7.3 %) | 7.8 yr | 97 % | 942 rad |
-| GPS | min-dose | 0.872 (0.845) | 5.5 % (7.3 %) | 8.1 yr | 98 % | 788 rad |
-| GEO from GTO | min-fuel | 0.926 (0.925) | 5.2 % (5.3 %) | 9.5 yr | 95 % | 66 rad |
-| GEO from GTO | knee | 0.939 (0.937) | 4.3 % (4.4 %) | 7.2 yr | 94 % | 49 rad |
-| GEO from GTO | min-dose | **0.973** (0.971) | **2.3 %** (2.4 %) | 2.6 yr | 95 % | 30 rad |
-| GEO from LEO | min-fuel | **0.836** (0.814) | **10.4 %** (11.6 %) | 40 yr | 98 % | 974 rad |
-| GEO from LEO | knee | 0.840 (0.818) | 10.0 % (10.8 %) | 38 yr | 97 % | 853 rad |
-| GEO from LEO | min-dose | 0.863 (0.858) | 9.1 % (9.4 %) | 28 yr | 98 % | 786 rad |
+| GPS (LEO 500 km) | min-fuel | 0.871 (0.865) | 7.0 % (7.8 %) | 8.2 yr | 97 % | 1064 rad |
+| GPS | knee | 0.873 (0.870) | 6.7 % (7.2 %) | 7.9 yr | 97 % | 942 rad |
+| GPS | min-dose | 0.870 (0.850) | 5.6 % (7.9 %) | 8.3 yr | 98 % | 788 rad |
+| GEO from GTO | min-fuel | 0.935 (0.935) | 4.4 % (4.4 %) | 7.9 yr | 94 % | 66 rad |
+| GEO from GTO | knee | 0.947 (0.946) | 3.5 % (3.6 %) | 5.9 yr | 93 % | 49 rad |
+| GEO from GTO | min-dose | **0.976** (0.976) | **1.9 %** (2.0 %) | 2.2 yr | 94 % | 30 rad |
+| GEO from LEO | min-fuel | **0.807** (0.794) | **12.4 %** (13.3 %) | 59 yr | 98 % | 974 rad |
+| GEO from LEO | knee | 0.811 (0.790) | 12.0 % (12.8 %) | 56 yr | 98 % | 853 rad |
+| GEO from LEO | min-dose | 0.836 (0.830) | 11.0 % (11.4 %) | 40 yr | 99 % | 786 rad |
 
-"Impulse assumed but not delivered" is ∫duty·(1 − P/P₀) dt / ∫duty dt: the part of the planned thrust a degrading array could not have produced, if thrust scales with power. Recovering it takes ~1–9 more full-thrust days (`degradation.md`).
+**Sampling correction:** the first version of this table sampled positions once per day at 24 points per orbit. That is not converged: it over-stated GTO damage by ~20 % and under-stated LEO→GEO. The table above uses 0.25 d × 96 points per orbit, which is converged to ~1 % (checked against 0.1 d × 192 and 1 h × 360).
+
+"Impulse assumed but not delivered" is ∫duty·(1 − P/P₀) dt / ∫duty dt: the part of the planned thrust a degrading array could not have produced, if thrust scales with power. Recovering it takes ~1–11 more full-thrust days (`degradation.md`).
 
 ### What this says about the optimizer's model
 
 1. **The transfer is a major part of the array's life budget.**
    - GPS arrays lose ~13 % of power during the transfer, the equivalent of ~8 of their 12 design years on station.
-   - From LEO to GEO, the transfer alone (14–16 %) uses more than a whole 15-year GEO mission (~10 %).
-   - From GTO it uses 3–10 years' worth, depending on the case.
-2. **The constant-power assumption is off by 2–12 % in delivered impulse.** This holds only if the array has at least that much power margin over the thruster's input; many EP buses size arrays for end of life, which would absorb it. Without that margin, every solution arrives late. The worst cases are LEO→GEO (~10 %) and GPS (5.5–7.6 %).
+   - From LEO to GEO, the transfer alone (16–19 %) uses far more than a whole 15-year GEO mission (~10 %).
+   - From GTO it uses 2–8 years' worth, depending on the case.
+2. **The constant-power assumption is off by 2–13 % in delivered impulse.** This holds only if the array has at least that much power margin over the thruster's input; many EP buses size arrays for end of life, which would absorb it. Without that margin, every solution arrives late. The worst cases are LEO→GEO (11–13 %) and GPS (5.6–7.9 %).
 3. **Minimizing the Badavi 5 g/cm² dose is a poor proxy for array damage.** Array damage is 94–98 % from protons in every case.
-   - **From GTO** the two agree: min-dose also minimizes array damage (0.973 vs 0.926).
-   - **For GPS** min-dose cuts TID by 26 % but does nothing for the arrays (0.872 vs 0.873). The likely reason: 18 mm of Al only passes protons above ~50 MeV, while a 6 mil cover lets through the 4–30 MeV protons that do the most displacement damage. Those soft protons still populate the ~12 000 km region where the min-dose path parks, even though the Badavi curve shows a low-dose gap there.
-   - **From LEO** min-dose helps only modestly (0.863 vs 0.836).
-4. **The conclusions that still hold:** GTO beats LEO for GEO on arrays too (0.93–0.97 vs 0.84–0.86). The knee remains almost free.
+   - **From GTO** the two agree: min-dose also minimizes array damage (0.976 vs 0.935).
+   - **For GPS** min-dose cuts TID by 26 % but does nothing for the arrays (0.870 vs 0.871). The likely reason: 18 mm of Al only passes protons above ~50 MeV, while a 6 mil cover lets through the 4–30 MeV protons that do the most displacement damage. Those soft protons still populate the ~12 000 km region where the min-dose path parks, even though the Badavi curve shows a low-dose gap there.
+   - **From LEO** min-dose helps only modestly (0.836 vs 0.807).
+4. **The conclusions that still hold:** GTO beats LEO for GEO on arrays too (0.94–0.98 vs 0.81–0.84). The knee remains almost free.
 5. **What a dose-aware optimizer should minimize** depends on the requirement. For arrays, it should minimize D_d with a thin-cover NIEL weighting, or couple P(D_d) into the available thrust. The same state-and-quadrature machinery would take either without structural changes, but that would mean re-running the optimizer, which this section deliberately does not.
 
 **Caveats:**

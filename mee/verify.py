@@ -1,4 +1,4 @@
-"""Verification gates G1-G8 for the MEE averaged model.
+"""Verification gates G1-G9 for the MEE averaged model.
 
     python -m mee.verify
 """
@@ -211,12 +211,12 @@ def g6_drag():
     report("G6 averaged drag vs ECI (J2 off, CdA = 66 m^2)", good, " | ".join(msgs))
 
 
-def _g7_case(y0, tg, t_end, dose_max, w_days, dt_days, seed):
+def _g7_case(y0, tg, t_end, dose_max, w_days, dt_days, seed, ddd_max=None, objective="fuel"):
     from mee import nlp, jx
     sc = av.Spacecraft(SC.thrust_N, SC.isp_s, cd_area=2.2 * 30.0)
     cfg = av.Config(jd0=JD0, use_eta=True)
-    prob = nlp.Problem(y0=y0, sc=sc, cfg=cfg, targets=tg, objective="fuel",
-                       t_end=t_end * DAY_TO_SEC, dose_max=dose_max)
+    prob = nlp.Problem(y0=y0, sc=sc, cfg=cfg, targets=tg, objective=objective,
+                       t_end=t_end * DAY_TO_SEC, dose_max=dose_max, ddd_max=ddd_max)
     rng = np.random.default_rng(seed)
     lam = np.zeros((6, 5)); lam[:, 0] = 1.0
     lam += 0.2 * rng.normal(size=lam.shape)
@@ -252,6 +252,8 @@ def g7_jax():
         "LEO->MEO": (np.array([6878.0, 0.0, 0.0, np.tan(np.deg2rad(27.5)), 0.0, 0.3, M0, 0.0]),
                      {"p": 26560.0, "f": 0.0, "g": 0.0, "h": 0.4, "k": 0.2, "ell": 1.0}, 170, 900.0, 12, 80, 1),
         "GTO->GEO": (geo.y_injection("gto"), geo.targets(31.5, 60 * DAY_TO_SEC), 60, 150.0, 1, 40, 2),
+        "GTO->GEO +DDD (min D_d, TID cap)": (np.append(geo.y_injection("gto"), 0.0), geo.targets(31.5, 60 * DAY_TO_SEC),
+                                             60, 150.0, 1, 40, 3, 2e9, "ddd"),
     }
     good, msgs = True, []
     for name, args in cases.items():
@@ -365,6 +367,31 @@ def g6b_gto_drag():
            f"da {da_av:+.2f} vs {da_eci:+.2f} km ({100*rel_a:.1f}%), de {de_av:+.2e} vs {de_eci:+.2e} ({100*rel_e:.1f}%)")
 
 
+def g9_ddd_table():
+    """In-loop D_d (zonal-mean ddd_table along the averaged orbit) vs the full
+    post-hoc AE8/AP8 evaluation (mee/degradation.py, converged sampling) on
+    saved GTO solutions."""
+    from pathlib import Path
+    from dataclasses import replace
+    from mee import nlp, degradation, campaign as cp, constellation as C
+    res = Path(__file__).parent / "results" / "geo_gto"
+    if not res.exists():
+        report("G9 in-loop D_d table vs full AE8/AP8 post-hoc", False, "no geo_gto results to compare")
+        return
+    cp._init("geo_gto", "5gcm2", C.CD * C.AREA, True, "gto")
+    msgs, worst = [], 0.0
+    for name in ("WAAS-117W_fuel", "WAAS-117W_dose", "QZS-3_knee"):
+        s = cp.load(name)
+        prob = cp.problem({"p": 1.0}, s["t_end"], "g9", use_eta=bool(s["use_eta"]))
+        prob = replace(prob, y0=np.append(s["y0"], 0.0))
+        Y = prob.propagate(s["z"][None, :])[0]
+        full = degradation.degradation(s)["Dd_end"]
+        rel = Y[8] / full - 1.0
+        worst = max(worst, abs(rel))
+        msgs.append(f"{name}: table {Y[8]:.3e} vs full {full:.3e} MeV/g ({100*rel:+.1f}%)")
+    report("G9 in-loop D_d table vs full AE8/AP8 post-hoc (GTO)", worst < 0.05, " | ".join(msgs))
+
+
 def g8_geo_station():
     """A J2-corrected geosynchronous target holds its longitude (< 0.01 deg/day)."""
     from mee import geo
@@ -391,4 +418,5 @@ if __name__ == "__main__":
     g5c_gto_thrust_arc()
     g6b_gto_drag()
     g8_geo_station()
+    g9_ddd_table()
     print("\nALL PASS" if all(ok for _, ok, _ in RESULTS) else "\nSOME GATES FAILED")

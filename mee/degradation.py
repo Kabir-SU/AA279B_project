@@ -201,8 +201,11 @@ def positions(Y, t, n_orb=24):
     return np.stack([x, y, r[..., 2]], -1) / R_EARTH
 
 
-def degradation(s, dt_day=1.0, n_orb=24):
-    """Damage-dose rate history and P/P0 along a saved solution (to T_ops)."""
+def degradation(s, dt_day=0.25, n_orb=96):
+    """Damage-dose rate history and P/P0 along a saved solution (to T_ops).
+    Sampling: on GTO (e = 0.73) 1 d x 24/orbit over-estimated D_d by ~20 %
+    (perigee belt passes under-resolved); 0.25 d x 96/orbit is converged to
+    ~1 % (0.1 d x 192 and 1 h x 360 agree)."""
     t, Y = timeline(s)
     t, idx = np.unique(t, return_index=True)
     Y = Y[idx]
