@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deployment figures</title>
+<style>
+body{font-family:"IBM Plex Sans",system-ui,sans-serif;background:#f7f8fa;color:#15202b;
+margin:0;line-height:1.6}
+main{max-width:52rem;margin:0 auto;padding:3rem 1.25rem 4rem}
+h1{font-size:2rem;font-weight:600;letter-spacing:-.02em;margin:0 0 .4rem}
+p.lede{color:#5c6b7a;margin:0 0 2.5rem;max-width:60ch}
+a.card{display:block;text-decoration:none;color:inherit;background:#fff;
+border:1px solid #d8dee6;border-radius:6px;padding:1.1rem 1.25rem;margin-bottom:1rem}
+a.card:hover{border-color:#1f4e79}
+a.card h2{font-size:1.1rem;margin:0 0 .3rem;font-weight:600;color:#1f4e79}
+a.card p{margin:0;color:#5c6b7a;font-size:.93rem}
+footer{color:#5c6b7a;font-size:.88rem;border-top:1px solid #d8dee6;padding-top:1.5rem;
+margin-top:2rem}
+h2.sec{font-size:1.05rem;font-weight:600;margin:2.5rem 0 .3rem;
+letter-spacing:.02em;text-transform:uppercase;color:#5c6b7a}
+p.secnote{color:#5c6b7a;margin:0 0 1.1rem;max-width:62ch;font-size:.93rem}
+</style>
+<main>
+<h1>Deployment figures</h1>
+<p class="lede">Interactive companions to the constellation deployment study. Every figure is
+generated from the repository's own functions, so none of them can drift from the results.</p>
+<a class="card" href="crossover.html"><h2>Where impulsive and electric cross over</h2><p>Wet mass per satellite at equal delivered payload, with the power-chain specific mass on a slider. The crossover date moves across the 10-30 kg/kW band; the hard floor below 40 days does not.</p></a>
+<a class="card" href="trapezoid.html"><h2>Why phase is cheap and the node is not</h2><p>Phase and node response to the same semimajor-axis offset, on a log axis. The vertical gap is why the two are corrected in separate stages.</p></a>
+<a class="card" href="cape_transfer.html"><h2>Open-loop steering against feedback</h2><p>The same 46-degree transfer flown twice. One decays into the 120 km guard on day 49; the other arrives. Real propagator output.</p></a>
+<a class="card" href="orbit_3d.html"><h2>The two transfers as moving orbits</h2><p>Play the osculating orbit forward. One ellipse climbs while staying round; the other stretches until its perigee reaches the atmosphere.</p></a>
+<a class="card" href="steering.html"><h2>What the steering laws command</h2><p>Throttle and thrust direction over the transfer, sampled from the laws themselves, plus one revolution seen from the spacecraft.</p></a>
+<a class="card" href="walker_shell.html"><h2>What 162 degrees of slot error looks like</h2><p>The GPS Walker 24/6/1 shell in three dimensions, with one satellite at the along-track position it actually reached.</p></a>
+<h2 class="sec">Steering laws</h2>
+<p class="secnote">Four ways to point a low-thrust engine, all behind the same one-line
+interface. Each page shows the mechanism first &mdash; what the law does to an orbit &mdash;
+then what it did in a real propagation.</p>
+<a class="card" href="steering_overview.html"><h2>Steering laws: the four, and which to use</h2><p>One <code>(t, state) -&gt; (throttle, direction)</code> contract, four laws behind it. What each one closes on, and the gap that explains the rest of the architecture.</p></a>
+<a class="card" href="edelbaum.html"><h2>Edelbaum: one angle, reversed twice a revolution</h2><p>The yaw profile, the thrust cone in 3-D, and the eccentricity nobody is watching. Tracks a 4,129 km arc to within 77 km, then misses by 0.81 days.</p></a>
+<a class="card" href="ruggiero.html"><h2>Ruggiero: three elements, one thruster</h2><p>Each element wants the thrust pointed somewhere different. Weighting by time-to-go settles it, and holds eccentricity 100x lower than open loop.</p></a>
+<a class="card" href="costate.html"><h2>Costate: a price on every element</h2><p>Pitch and yaw from minimising a Hamiltonian, costates found by SLSQP. The only law here that claims optimality, and the one ECI validates worst.</p></a>
+<a class="card" href="phasing.html"><h2>Phasing: the law with no steering in it</h2><p>Thrust is purely along-track and the only decision is when. J2 rotates the planes; 153 kg spreads six satellites across 300 degrees.</p></a>
+<footer>Rebuild with <code>PYTHONPATH=. python3 visualization-pages/build.py</code>.
+Requires <code>plotly</code>, which the core package does not.</footer>
+</main>
