@@ -1,6 +1,6 @@
 # Working notes
 
-## Proto impulsive planner — *implemented as `impulsive_planner.py`*
+## Proto impulsive planner — *implemented as `impulsive/planner.py`*
 - Determine relative change in elements (raan, aop, M)
 - Pick maneuver time (of shortest or longest transfer)
   - Might be like several days

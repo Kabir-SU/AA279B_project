@@ -11,12 +11,12 @@ import pytest
 from astro import cart_to_coe, latitude_rate, wrap_to_pi
 from burns import Burn, target_axis
 from constants import MU_EARTH, R_EARTH
-from deployment import (
+from impulsive.deployment import (
     PhasingInfeasible,
     plan_phasing,
     walker_slots,
 )
-from impulsive_planner import _leg_node_drift, algorithm_1
+from impulsive.planner import _leg_node_drift, algorithm_1
 from sim import Satellite, Simulator
 from transfers import hohmann_split
 

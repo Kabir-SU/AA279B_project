@@ -257,7 +257,7 @@ def plan_slot(
         raise ValueError(
             "plan_slot models an equatorial parking orbit only: it buys RAAN "
             "by choosing the departure longitude, which an inclined parking "
-            "orbit cannot do. Use impulsive_planner.optimize_drift_orbit for "
+            "orbit cannot do. Use impulsive.planner.optimize_drift_orbit for "
             f"inc_parking = {np.rad2deg(inc_parking):.2f} deg."
         )
     node_rate_t, _, _ = secular_rates(a_target, 0.0, inc_target)

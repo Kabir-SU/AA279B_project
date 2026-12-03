@@ -423,7 +423,7 @@ def algorithm_2(
     gap = Delta_Omega_c - Delta_Omega_S
     if rate == 0.0:
         # The drift orbit precesses exactly with the target, so it can never
-        # close the RAAN gap. Matches impulsive_planner.algorithm_2.
+        # close the RAAN gap. Matches impulsive.planner.algorithm_2.
         return (np.inf, np.inf, {}) if return_details else (np.inf, np.inf)
     Delta_t_2 = (
         (gap % (2 * np.pi)) / rate if rate > 0 else -((-gap) % (2 * np.pi)) / rate

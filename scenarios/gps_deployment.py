@@ -164,7 +164,7 @@ def close_slot_phase(sats, times, states, targets, end, window):
     omits true-anomaly targeting", Varga's Q-law "leaves final anomaly free"
     -- and Apa's drift-orbit optimization likewise neglects phasing cost and
     estimates it afterwards (Sect. 6.5.2). So phase is a separate stage, the
-    low-thrust counterpart of `deployment.plan_phasing`.
+    low-thrust counterpart of `impulsive.deployment.plan_phasing`.
 
     It works because phase and RAAN respond very differently to the same
     knob. Both are driven by a semimajor-axis offset, but at GPS altitude

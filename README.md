@@ -61,7 +61,7 @@ below which it returns zero. Mass is depleted in the propagator and stops at `dr
 
 ## Impulsive deployment
 
-`transfers.py`, `burns.py` and `deployment.py` plan optimal impulsive deployment from a shared
+`transfers.py`, `burns.py` and `impulsive/deployment.py` plan optimal impulsive deployment from a shared
 parking orbit into a Walker shell. `scenarios/gps_impulsive.py` runs it:
 
 ```bash
@@ -136,9 +136,9 @@ Then: `python -m scenarios.my_scenario`.
 | `burns.py` | Impulsive burn primitive, targeted burn commands, Tsiolkovsky mass update |
 | `transfers.py` | Hohmann/bielliptic plane-split transfers and the burns that realize them |
 | `sizing.py` | Chemical and electric stage sizing at fixed delivered payload |
-| `deployment.py` | Walker slots, departure/phasing optimization, transfer calibration, slot assignment |
+| `impulsive/deployment.py` | Walker slots, departure/phasing optimization, transfer calibration, slot assignment |
 | `planner.py` | Averaged low-thrust planning: Edelbaum powered arcs, Apa Algorithms 1-2, drift-orbit optimization |
-| `impulsive_planner.py` | Impulsive mirror of `planner.py`, same architecture with patched-conic arcs |
+| `impulsive/planner.py` | Impulsive mirror of `planner.py`, same architecture with patched-conic arcs |
 | `control.py` | Thrust steering laws: the execution layer turning a plan into `(throttle, direction)` |
 | `phasing.py` | RAAN phasing by differential J2 drift: closed-form trapezoid in semimajor axis |
 | `phasing_ms.py` | Same, solved per satellite against the real sim; removes the closed form's bias |

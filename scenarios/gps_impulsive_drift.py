@@ -5,7 +5,7 @@ Run: python -m scenarios.gps_impulsive_drift --plane 3
 The realistic counterpart to scenarios.gps_impulsive, which parks equatorially
 and so gets RAAN for free. Here the parking plane is fixed at the launch site
 latitude, RAAN must be bought, and the architecture is Apa's three-phase
-maneuver with impulsive legs (impulsive_planner.py):
+maneuver with impulsive legs (impulsive/planner.py):
 
     raise to the drift orbit -> drift until the plane lines up -> insert
 
@@ -42,8 +42,8 @@ from constants import (
     MU_EARTH,
     R_EARTH,
 )
-from deployment import calibrate_transfer, plane_crossing
-from impulsive_planner import algorithm_1, optimize_drift_orbit
+from impulsive.deployment import calibrate_transfer, plane_crossing
+from impulsive.planner import algorithm_1, optimize_drift_orbit
 from sim import Satellite, Simulator, Thruster
 from sizing import INERT_FRACTION, max_stage_delta_v
 from transfers import hohmann_split, transfer_burns

@@ -24,7 +24,7 @@ and are not hidden:
 * An impulsive plane change can alter RAAN directly, by burning away from the
   relative node. Algorithm 2 here does not use that freedom, exactly as Apa's
   does not: the transfers change (a, i) and the drift supplies RAAN. That keeps
-  the baseline comparable. `deployment.py` explores the general case.
+  the baseline comparable. `impulsive/deployment.py` explores the general case.
 
 References
 ----------
@@ -52,7 +52,7 @@ def _leg_node_drift(transfer, inc_start, inc_end, mu, R_e):
     axis, sets the precession rate, and whose inclination is whatever the burns
     so far have produced. Over the hours an impulsive transfer lasts this is a
     fraction of a degree, but it is the same fraction of a degree that
-    `deployment.calibrate_transfer` has to measure and remove, so it belongs in
+    `impulsive.deployment.calibrate_transfer` has to measure and remove, so it belongs in
     the plan rather than in the residual.
 
     `transfer.turns` are unsigned magnitudes, because `best_transfer` is sized

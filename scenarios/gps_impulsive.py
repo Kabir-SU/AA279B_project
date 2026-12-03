@@ -26,7 +26,7 @@ from astro import (
 )
 from burns import propellant_for
 from constants import DAY_TO_SEC, MU_EARTH, R_EARTH
-from deployment import (
+from impulsive.deployment import (
     calibrate_transfer,
     longitude_crossing,
     plan_constellation,
