@@ -10,7 +10,7 @@ import numpy as np
 
 from constants import MU_EARTH, R_EARTH, DAY_TO_SEC
 from sun import sun_direction_eci, in_earth_shadow
-from sim import Satellite, Simulator
+from sim import Satellite, Simulator, Thruster
 from mee import mee, averaged as av, environment as env
 
 _LG = 2.0 * np.pi * np.arange(120) / 120
@@ -24,55 +24,76 @@ def _primer(x, lam, L):
     return np.einsum("i,...ij->...j", lc, G)
 
 
-def steering_thrust_fn(lam_of_t, mass_of_t, sc, eclipse, jd0,
-                       eta_of_t=None, t_window=(0.0, np.inf), shadow="cylinder"):
-    """thrust_fn(t, state) for one or more sats.
+def steering_thrust_command(lam_of_t, sc, eclipse, jd0, eta_of_t=None,
+                            t_window=(0.0, np.inf), shadow="cylinder",
+                            mass_of_t=None):
+    """`Satellite.thrust_command` for one satellite: (t, state) -> (throttle, dir).
 
-    lam_of_t, mass_of_t, eta_of_t, t_window may each be a single callable /
-    tuple (shared) or a list with one entry per satellite.
+    Ported from the `thrust_fn(t, state) -> (N, 3)` acceleration hook this
+    module used on its own branch, where the propagator carried no mass and
+    the caller had to supply the averaged solution's mass history. This tree
+    carries mass in the state, so thrust is a throttle against a `Thruster`
+    and the propellant is actually spent.
+
+    That is not only tidier, it removes a known error: feeding the ECI replay
+    a constant initial mass made it overstate drag by up to ~11% on the
+    min-dose paths, which burn 130 kg while still inside the atmosphere
+    (RESULTS.md, "New caveats"). Taking mass from the state removes the
+    mismatch by construction.
+
+    mass_of_t : optional. If given, the throttle is scaled by
+        state_mass / mass_of_t(t) so the delivered acceleration follows the
+        averaged solution's own mass column rather than the propagator's.
+        Only for reproducing the averaged run exactly; the default is
+        self-consistent and is what actually happens.
     """
-    def per(obj, i):
-        return obj[i] if isinstance(obj, list) else obj
+    t0, t1 = t_window
 
-    def thrust_fn(t, state):
-        N = state.shape[0]
-        acc = np.zeros((N, 3))
-        sun_hat = sun_direction_eci(jd0 + t / DAY_TO_SEC) if eclipse else None
-        for i in range(N):
-            t0, t1 = per(t_window, i)
-            if not (t0 <= t <= t1):
-                continue
-            r, v = state[i, :3], state[i, 3:]
-            illum = 1.0
-            if sun_hat is not None:
-                if shadow == "cylinder":
-                    illum = 0.0 if in_earth_shadow(r, sun_hat) else 1.0
-                else:
-                    illum = float(env.illumination(r, env.AU_KM * sun_hat))
-                if illum < 1e-6:
-                    continue
-            x = mee.rv_to_mee(r, v)
-            lam = per(lam_of_t, i)(t)
-            u = _primer(x[:5], lam, x[5])
-            eta_f = per(eta_of_t, i) if eta_of_t is not None else None
-            throttle = 1.0
-            if eta_f is not None:
-                ec = eta_f(t)
-                if ec > -1.0:
-                    # same soft effectivity throttle as averaged.rhs (k_eff logistic)
-                    etas = np.linalg.norm(_primer(x[:5], lam, _LG), axis=-1)
-                    lo, hi = etas.min(), etas.max()
-                    eh = (np.linalg.norm(u) - lo) / (hi - lo + 1e-3 * hi)
-                    throttle = 0.5 * (1.0 + np.tanh(0.5 * K_EFF * (eh - ec)))
-                    if throttle < 1e-6:
-                        continue
-            uh = u / np.linalg.norm(u)
-            ir, it, ih = mee.rtn_basis(r, v)
-            a_T = sc.thrust_N / per(mass_of_t, i)(t) * 1e-3
-            acc[i] = throttle * illum * a_T * (uh[0] * ir + uh[1] * it + uh[2] * ih)
-        return acc
+    def command(t, state):
+        r, v = state[:3], state[3:6]
+        speed = np.linalg.norm(v)
+        coast = v / speed if speed > 1e-12 else np.array([0.0, 1.0, 0.0])
+        if not (t0 <= t <= t1):
+            return 0.0, coast
 
-    return thrust_fn
+        illum = 1.0
+        if eclipse:
+            sun_hat = sun_direction_eci(jd0 + t / DAY_TO_SEC)
+            if shadow == "cylinder":
+                illum = 0.0 if in_earth_shadow(r, sun_hat) else 1.0
+            else:
+                illum = float(env.illumination(r, env.AU_KM * sun_hat))
+            if illum < 1e-6:
+                return 0.0, coast
+
+        x = mee.rv_to_mee(r, v)
+        lam = lam_of_t(t)
+        u = _primer(x[:5], lam, x[5])
+
+        throttle = 1.0
+        if eta_of_t is not None:
+            ec = eta_of_t(t)
+            if ec > -1.0:
+                # same soft effectivity throttle as averaged.rhs (k_eff logistic)
+                etas = np.linalg.norm(_primer(x[:5], lam, _LG), axis=-1)
+                lo, hi = etas.min(), etas.max()
+                eh = (np.linalg.norm(u) - lo) / (hi - lo + 1e-3 * hi)
+                throttle = 0.5 * (1.0 + np.tanh(0.5 * K_EFF * (eh - ec)))
+                if throttle < 1e-6:
+                    return 0.0, coast
+
+        if mass_of_t is not None:
+            throttle *= float(state[6]) / mass_of_t(t)
+
+        norm = np.linalg.norm(u)
+        if not 0.0 < norm < np.inf:
+            return 0.0, coast
+        uh = u / norm
+        ir, it, ih = mee.rtn_basis(r, v)
+        return float(np.clip(throttle * illum, 0.0, 1.0)), (
+            uh[0] * ir + uh[1] * it + uh[2] * ih)
+
+    return command
 
 
 def solution_callables(sol):
@@ -110,7 +131,7 @@ def osculating_start(y_mean, jd0, perturbations=("J2",), n_iter=4):
         sim = Simulator([Satellite(r=r, v=v, mass=1.0, area=1.0)], perturbations=perturbations,
                         earth_rotation=False, rtol=1e-11, atol=1e-11)
         _, st = sim.propagate((0.0, T), t_eval=tt)
-        els = np.array([mee.rv_to_mee(st[0, :3, j], st[0, 3:, j]) for j in range(tt.size)])
+        els = np.array([mee.rv_to_mee(st[0, :3, j], st[0, 3:6, j]) for j in range(tt.size)])
         ell = np.unwrap(mee.true_to_mean_longitude(els[:, 1], els[:, 2], els[:, 5]))
         rate = np.polyfit(tt, ell, 1)[0]
         # d(ell_dot)/dp ~ -1.5 n / p  -> Newton step on osculating p
@@ -121,16 +142,19 @@ def osculating_start(y_mean, jd0, perturbations=("J2",), n_iter=4):
 
 def run_eci(sols, jd0, t_end, n_out=400, perturbations=("J2",), rtol=1e-10):
     """Propagate a list of solutions in one Simulator call. Returns times, states, sats."""
-    sats, lams, masses, etas, wins = [], [], [], [], []
+    sats = []
     sc = av.Spacecraft(sols[0]["thrust_N"], sols[0]["isp_s"])
-    for i, s in enumerate(sols):
+    thruster = Thruster(sc.thrust_N, sc.isp_s)
+    for s in sols:
         r, v = osculating_start(s["y0"], jd0, perturbations)
-        sats.append(Satellite(r=r, v=v, mass=float(s["y0"][6]), area=1.0, name=s["name"]))
-        lam, m, eta, win = solution_callables(s)
-        lams.append(lam); masses.append(m); etas.append(eta); wins.append(win)
-    tf = steering_thrust_fn(lams, masses, sc, True, jd0, eta_of_t=etas, t_window=wins)
+        lam, _m, eta, win = solution_callables(s)
+        sats.append(Satellite(
+            r=r, v=v, mass=float(s["y0"][6]), area=1.0, name=s["name"],
+            thruster=thruster, dry_mass=0.0,
+            thrust_command=steering_thrust_command(
+                lam, sc, True, jd0, eta_of_t=eta, t_window=win)))
     sim = Simulator(sats, perturbations=perturbations, earth_rotation=False,
-                    rtol=rtol, atol=rtol, thrust_fn=tf)
+                    rtol=rtol, atol=rtol)
     times, states = sim.propagate((0.0, t_end), t_eval=np.linspace(0.0, t_end, n_out))
     return times, states, sats
 
@@ -140,7 +164,7 @@ def eci_mean_elements(times, states, window=None):
     N, _, M = states.shape
     out = np.empty((N, M, 7))
     for i in range(N):
-        p, f, g, h, k, L = mee.rv_to_mee(states[i, :3, :].T, states[i, 3:, :].T)
+        p, f, g, h, k, L = mee.rv_to_mee(states[i, :3, :].T, states[i, 3:6, :].T)
         out[i] = np.stack([p, f, g, h, k, L, mee.true_to_mean_longitude(f, g, L)], -1)
     return out
 
@@ -159,14 +183,14 @@ def _validate_one(args):
     Y = Y[idx]
     r, v = osculating_start(s["y0"], s["jd0"])
     cd_area = float(s.get("cd_area", 0.0))
-    sat = Satellite(r=r, v=v, mass=float(s["y0"][6]), area=max(cd_area, 1e-9) / 2.2, cd=2.2,
-                    name=s["name"])
     sc = av.Spacecraft(s["thrust_N"], s["isp_s"], cd_area)
-    lam, m, eta, win = solution_callables(s)
-    tf = steering_thrust_fn(lam, m, sc, True, s["jd0"], eta_of_t=eta, t_window=win)
+    lam, _m, eta, win = solution_callables(s)
+    sat = Satellite(r=r, v=v, mass=float(s["y0"][6]), area=max(cd_area, 1e-9) / 2.2, cd=2.2,
+                    name=s["name"], thruster=Thruster(sc.thrust_N, sc.isp_s), dry_mass=0.0,
+                    thrust_command=steering_thrust_command(
+                        lam, sc, True, s["jd0"], eta_of_t=eta, t_window=win))
     pert = ("J2", "drag") if cd_area > 0.0 else ("J2",)
-    sim = Simulator([sat], perturbations=pert, earth_rotation=True, rtol=rtol, atol=rtol,
-                    thrust_fn=tf)
+    sim = Simulator([sat], perturbations=pert, earth_rotation=True, rtol=rtol, atol=rtol)
     t, st = sim.propagate((0.0, t_av[-1]), t_eval=t_av)
     E = eci_mean_elements(t, st)[0]
     a_e = E[:, 0] / (1 - E[:, 1] ** 2 - E[:, 2] ** 2)

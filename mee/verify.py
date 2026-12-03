@@ -9,7 +9,7 @@ from constants import MU_EARTH, R_EARTH, J2, DAY_TO_SEC
 from astro import wrap_to_pi
 from phasing import j2_omega_dot, f_sun_for_orbit
 from avg import propagate_averaged
-from sim import Satellite, Simulator
+from sim import Satellite, Simulator, Thruster
 from mee import mee, averaged as av, environment as env
 
 JD0 = 2461406.5                       # 2027-01-01
@@ -156,14 +156,17 @@ def g5_ell_accuracy():
     av.J2 = 0.0
     ya = av.propagate(y0, np.zeros(1), np.array([T]), lam1, np.zeros((1, 2)), None, SC, cfg)[0]
     av.J2 = J2_save
-    from mee.validate import steering_thrust_fn
-    tf = steering_thrust_fn(lambda t: lam1[0, 0], lambda t: M0 - SC.mdot * t, SC, eclipse=False, jd0=JD0)
+    from mee.validate import steering_thrust_command
+    # Mass now comes from the propagator state, so no mass history is passed.
+    cmd = steering_thrust_command(lambda t: lam1[0, 0], SC, eclipse=False, jd0=JD0)
     r0, v0 = mee.mee_to_rv(*y0[:5], 0.0)
-    sat = Satellite(r=r0, v=v0, mass=M0, area=1.0, cd=2.2, name="g5")
-    sim = Simulator([sat], perturbations=(), thrust_fn=tf, rtol=1e-10, atol=1e-10)
+    sat = Satellite(r=r0, v=v0, mass=M0, area=1.0, cd=2.2, name="g5",
+                    thruster=Thruster(SC.thrust_N, SC.isp_s), dry_mass=0.0,
+                    thrust_command=cmd)
+    sim = Simulator([sat], perturbations=(), rtol=1e-10, atol=1e-10)
     tt = np.linspace(T - 2 * np.pi * np.sqrt(6878.0 ** 3 / MU_EARTH), T, 200)
     _, st = sim.propagate((0.0, T), t_eval=tt)
-    els = np.array([_mee_ell(st[0, :3, j], st[0, 3:, j]) for j in range(tt.size)])
+    els = np.array([_mee_ell(st[0, :3, j], st[0, 3:6, j]) for j in range(tt.size)])
     # average the osculating set over the last revolution; compare ell at t=T
     n_last = np.sqrt(MU_EARTH * (1 - els[:, 1]**2 - els[:, 2]**2) ** 3 / els[:, 0] ** 3)
     ell_unw = np.unwrap(els[:, 6])
@@ -195,7 +198,7 @@ def g6_drag():
         sim = Simulator([sat], perturbations=("drag",), earth_rotation=True, rtol=1e-11, atol=1e-11)
         tt = np.linspace(T - P, T, 300)
         _, st = sim.propagate((0.0, T), t_eval=tt)
-        els = np.array([_mee_ell(st[0, :3, j], st[0, 3:, j]) for j in range(tt.size)])
+        els = np.array([_mee_ell(st[0, :3, j], st[0, 3:6, j]) for j in range(tt.size)])
         n_last = np.sqrt(MU_EARTH * (1 - els[:, 1]**2 - els[:, 2]**2) ** 3 / els[:, 0] ** 3)
         ell_T = np.mean(np.unwrap(els[:, 6]) - n_last * (tt - T))
         dp_eci = np.mean(els[:, 0]) - y0[0]          # last-rev mean ~ value at T - P/2
@@ -301,7 +304,7 @@ def g5c_gto_thrust_arc():
     order mean-vs-osculating offset of starting the ECI run from mean
     elements, not an averaging or eclipse error. Hence the 2 deg tolerance."""
     from mee import geo
-    from mee.validate import steering_thrust_fn
+    from mee.validate import steering_thrust_command
     y0 = geo.y_injection("gto")
     T = 3 * DAY_TO_SEC
     lam1 = np.array([[[0.6, -0.3, 0.1, -0.4, 0.2]] * 2])
@@ -312,17 +315,18 @@ def g5c_gto_thrust_arc():
                             history=True)
     av.J2 = J2_save
     ya = yh[0]
-    t_h, m_h = hist["t_arc"][0], hist["y_arc"][0, :, 6]
-    tf = steering_thrust_fn(lambda t: lam1[0, 0], lambda t: np.interp(t, t_h, m_h), SC,
-                            eclipse=True, jd0=JD0)
+    t_h = hist["t_arc"][0]
+    cmd = steering_thrust_command(lambda t: lam1[0, 0], SC, eclipse=True, jd0=JD0)
     L0 = mee.mean_to_true_longitude(y0[1], y0[2], y0[5])
     r0, v0 = mee.mee_to_rv(*y0[:5], L0)
-    sim = Simulator([Satellite(r=r0, v=v0, mass=M0, area=1.0, cd=2.2, name="g5c")],
-                    perturbations=(), thrust_fn=tf, rtol=1e-10, atol=1e-10)
+    sim = Simulator([Satellite(r=r0, v=v0, mass=M0, area=1.0, cd=2.2, name="g5c",
+                               thruster=Thruster(SC.thrust_N, SC.isp_s), dry_mass=0.0,
+                               thrust_command=cmd)],
+                    perturbations=(), rtol=1e-10, atol=1e-10)
     P = 2 * np.pi * np.sqrt((ya[0] / (1 - ya[1] ** 2 - ya[2] ** 2)) ** 3 / MU_EARTH)
     tt = np.linspace(T - P, T, 400)
     _, st = sim.propagate((0.0, T), t_eval=tt)
-    els = np.array([_mee_ell(st[0, :3, j], st[0, 3:, j]) for j in range(tt.size)])
+    els = np.array([_mee_ell(st[0, :3, j], st[0, 3:6, j]) for j in range(tt.size)])
     n_last = np.sqrt(MU_EARTH * (1 - els[:, 1]**2 - els[:, 2]**2) ** 3 / els[:, 0] ** 3)
     ell_T = np.mean(np.unwrap(els[:, 6]) - n_last * (tt - T))
     ell_err = np.rad2deg(wrap_to_pi(ell_T - ya[5]))
@@ -356,7 +360,7 @@ def g6b_gto_drag():
                     perturbations=("drag",), earth_rotation=True, rtol=1e-11, atol=1e-11)
     tt = np.linspace(T - P, T, 600)
     _, st = sim.propagate((0.0, T), t_eval=tt)
-    els = np.array([_mee_ell(st[0, :3, j], st[0, 3:, j]) for j in range(tt.size)])
+    els = np.array([_mee_ell(st[0, :3, j], st[0, 3:6, j]) for j in range(tt.size)])
     a_eci = np.mean(els[:, 0] / (1 - els[:, 1] ** 2 - els[:, 2] ** 2))
     a_av = ym[0] / (1 - ym[1] ** 2 - ym[2] ** 2)
     e_eci, e_av = np.mean(np.hypot(els[:, 1], els[:, 2])), np.hypot(ym[1], ym[2])
