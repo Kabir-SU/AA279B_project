@@ -28,8 +28,8 @@ from constants import (
     MU_EARTH,
     R_EARTH,
 )
-from control import edelbaum_open_loop, ruggiero_feedback
-from planner import algorithm_1, make_w_ecl
+from lowthrust.control import edelbaum_open_loop, ruggiero_feedback
+from lowthrust.planner import algorithm_1, make_w_ecl
 from plots import finish_plots, plot_target_constellation, summary
 from scipy.integrate import trapezoid
 from sim import Satellite, Simulator, Thruster, walker

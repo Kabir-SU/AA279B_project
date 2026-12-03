@@ -13,7 +13,7 @@ import plotly.graph_objects as go
 import scenarios._sso as S
 from _style import ELECTRIC, FAIL, IMPULSIVE, MUTED, RULE, figure, layout, write_page
 from constants import R_EARTH
-from control import (
+from lowthrust.control import (
     _eccentric_anomaly,
     _element_directions,
     _max_rates,
@@ -45,7 +45,7 @@ def weights(rows, col):
     """Per-element blend weight, in seconds of time-to-go, along the flown run.
 
     weight = gain * error / (best achievable rate). The rates come from
-    `control._max_rates`, so this is the law's own arithmetic, not a copy.
+    `lowthrust.control._max_rates`, so this is the law's own arithmetic, not a copy.
     """
     out = {k: np.zeros(len(rows)) for k in ("a", "e", "i")}
     for k, row in enumerate(rows):
@@ -286,8 +286,8 @@ pure out-of-plane thrust. A spacecraft has one thruster and must choose.</p>""",
                "The three coloured curves are where each element separately wants the "
                "thrust pointed, traced over one revolution in the spacecraft's own radial / "
                "along-track / normal frame. The dotted black curve is what the law actually "
-               "commands. Computed by calling <code>control._element_directions</code> and "
-               "<code>control._max_rates</code> directly, at a real state from the flown "
+               "commands. Computed by calling <code>lowthrust.control._element_directions</code> and "
+               "<code>lowthrust.control._max_rates</code> directly, at a real state from the flown "
                "transfer."),
 
         """<p>Rotate it and the geometry of the problem is immediate. The
@@ -333,7 +333,7 @@ open-loop law lacks.</p>
 
 <h2>Three devices that keep it flyable</h2>
 <p>The blend above is the whole idea, and on its own it does not fly. Three
-numerical devices in <code>control.ruggiero_feedback</code> make the difference
+numerical devices in <code>lowthrust.control.ruggiero_feedback</code> make the difference
 between a law that works on paper and one the integrator will actually
 accept.</p>""",
 

@@ -164,7 +164,7 @@ all four elements, and the two that could &mdash; Ruggiero and the costate
 law &mdash; <em>deliberately</em> leave RAAN out. The node is bought two
 other ways: with launch timing, by rotating the injection longitude so the
 whole transfer rotates with it, and with the J2 phasing manoeuvre. The
-measurement that settled it is in <code>control.py</code>: steering the node
+measurement that settled it is in <code>lowthrust/control.py</code>: steering the node
 with thrust, by offsetting the inclination switch 60&deg;, dropped achieved
 inclination from 54.94&deg; to 33.88&deg;.</p>
 
@@ -360,7 +360,7 @@ i = {ECI_CASE_A["inc_deg"]:.3f}&deg;</td><td>results.md</td></tr>
 <td class="num">{ph_prop:.1f} kg, errors +{phasing["runs"][1]["error_deg"]:.3f}&deg;
 to +{ph_err:.3f}&deg;</td><td>propagated</td></tr>
 <tr><td>Thrust-steered node, cost in inclination</td>
-<td class="num">54.94&deg; &rarr; 33.88&deg;</td><td>control.py</td></tr>
+<td class="num">54.94&deg; &rarr; 33.88&deg;</td><td>lowthrust/control.py</td></tr>
 </table>
 
 <h2>What is safe to cite</h2>
@@ -370,7 +370,7 @@ formulation is being rewritten.</p>
 <code>scenarios/results.md</code> exactly: both Cape runs and the comparison
 between them, the Vandenberg counterexample, the whole phasing result
 including the systematic bias, the RAAN-exclusion measurement, and findings
-1 and 5. These rest on the propagator and on <code>control.py</code>, none of
+1 and 5. These rest on the propagator and on <code>lowthrust/control.py</code>, none of
 which is changing.</div>
 <div class="key warn"><strong>Provisional.</strong> Everything from the
 averaged costate solution &mdash; the Case A timings, the ECI validation at

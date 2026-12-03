@@ -1,7 +1,7 @@
 """Low-precision Sun ephemeris + cylindrical Earth-shadow test.
 
 Taken from the `kabir` branch (commit b78ea74) unchanged apart from using
-the named JD_J2000 constant. It plugs into `control.py` directly: every law
+the named JD_J2000 constant. It plugs into `lowthrust/control.py` directly: every law
 there takes a `sun_direction` callable, so a scenario passes
 `lambda t: sun_direction_eci(jd0 + t / DAY_TO_SEC)` instead of accepting the
 fixed +x Sun, which is wrong by up to 60 degrees over a transfer long enough

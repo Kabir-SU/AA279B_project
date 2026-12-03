@@ -137,9 +137,9 @@ Then: `python -m scenarios.my_scenario`.
 | `transfers.py` | Hohmann/bielliptic plane-split transfers and the burns that realize them |
 | `sizing.py` | Chemical and electric stage sizing at fixed delivered payload |
 | `impulsive/deployment.py` | Walker slots, departure/phasing optimization, transfer calibration, slot assignment |
-| `planner.py` | Averaged low-thrust planning: Edelbaum powered arcs, Apa Algorithms 1-2, drift-orbit optimization |
-| `impulsive/planner.py` | Impulsive mirror of `planner.py`, same architecture with patched-conic arcs |
-| `control.py` | Thrust steering laws: the execution layer turning a plan into `(throttle, direction)` |
+| `lowthrust/planner.py` | Averaged low-thrust planning: Edelbaum powered arcs, Apa Algorithms 1-2, drift-orbit optimization |
+| `impulsive/planner.py` | Impulsive mirror of `lowthrust/planner.py`, same architecture with patched-conic arcs |
+| `lowthrust/control.py` | Thrust steering laws: the execution layer turning a plan into `(throttle, direction)` |
 | `phasing.py` | RAAN phasing by differential J2 drift: closed-form trapezoid in semimajor axis |
 | `phasing_ms.py` | Same, solved per satellite against the real sim; removes the closed form's bias |
 | `avg.py` | Orbital-averaged Gauss VOP (Kluever) with quasi-circular steering and eclipse gating |
@@ -160,7 +160,7 @@ Then: `python -m scenarios.my_scenario`.
 - **Atmosphere**: Vallado Table 8-4 piecewise exponential, 0-1000 km. Returns zero above.
 - **Drag**: `a = -½ρ(C_dA/m)|v_rel|v_rel` with `v_rel = v − ω_⊕ × r` (toggle via `earth_rotation=False`).
 - **Walker**: standard T/P/F — RAAN spacing 360°/P, in-plane spacing 360°/(T/P), inter-plane phase F·360°/T.
-- **Steering**: `control.ruggiero_feedback` closes on target `a`, `e`, `i` from the
+- **Steering**: `lowthrust.control.ruggiero_feedback` closes on target `a`, `e`, `i` from the
   Gauss equations (Ruggiero Tables 1 and 4). RAAN is deliberately not controlled —
   it is cheaper as a separate drift maneuver (`phasing.py`).
 

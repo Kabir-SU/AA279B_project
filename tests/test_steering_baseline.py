@@ -1,6 +1,6 @@
 """Baseline for the open-loop Edelbaum controller, and the target to beat.
 
-`control.edelbaum_open_loop` replays a planned beta profile and cannot react
+`lowthrust.control.edelbaum_open_loop` replays a planned beta profile and cannot react
 to what the spacecraft does. Under J2, drag and eclipse the orbit therefore
 walks away from the plan, and the eccentricity it picks up is never recovered.
 These tests pin that behaviour so a feedback law can be measured against it

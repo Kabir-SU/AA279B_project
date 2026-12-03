@@ -63,7 +63,7 @@ def edelbaum_open_loop(
 ):
     """Replay an Algorithm 1 beta profile open loop.
 
-    profile : the dictionary `planner.algorithm_1(..., return_details=True)`
+    profile : the dictionary `lowthrust.planner.algorithm_1(..., return_details=True)`
         returns, carrying t, beta, Omega and m arrays.
     eclipses : zero the throttle in shadow. The plan was timed with an
         orbit-averaged availability factor, so the arc it expected to fly is

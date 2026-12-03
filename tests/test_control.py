@@ -8,7 +8,7 @@ reference rather than a moving one.
 import numpy as np
 import pytest
 from constants import MU_EARTH, R_EARTH
-from control import (
+from lowthrust.control import (
     edelbaum_direction,
     edelbaum_open_loop,
     rtn_frame,
@@ -123,7 +123,7 @@ def target_state(radius=7000.0, inc=0.0, u=0.0, e=0.0, mass=500.0):
 
 
 def test_feedback_commands_a_unit_direction():
-    from control import ruggiero_feedback
+    from lowthrust.control import ruggiero_feedback
     cmd = ruggiero_feedback(R_EARTH + 20200.0, np.deg2rad(55.0))
     throttle, direction = cmd(0.0, target_state(u=0.3))
     assert throttle == pytest.approx(1.0)
@@ -132,7 +132,7 @@ def test_feedback_commands_a_unit_direction():
 
 
 def test_feedback_coasts_in_shadow():
-    from control import ruggiero_feedback
+    from lowthrust.control import ruggiero_feedback
     cmd = ruggiero_feedback(R_EARTH + 20200.0, np.deg2rad(55.0))
     assert cmd(0.0, target_state(u=np.pi))[0] == 0.0  # behind Earth, +x Sun
     assert cmd(0.0, target_state(u=0.0))[0] == pytest.approx(1.0)
@@ -145,7 +145,7 @@ def test_feedback_redirects_rather_than_throttling():
     and never redirect it. These laws always command full thrust and move
     the direction instead.
     """
-    from control import ruggiero_feedback
+    from lowthrust.control import ruggiero_feedback
     cmd = ruggiero_feedback(R_EARTH + 20200.0, np.deg2rad(55.0))
     circular = cmd(0.0, target_state(u=0.4, e=0.0))[1]
     eccentric = cmd(0.0, target_state(u=0.4, e=0.02))[1]
@@ -154,7 +154,7 @@ def test_feedback_redirects_rather_than_throttling():
 
 def test_eccentricity_barrier_steers_harder_as_e_grows():
     """The term time-to-go weighting cannot supply on its own."""
-    from control import rtn_frame, ruggiero_feedback
+    from lowthrust.control import rtn_frame, ruggiero_feedback
     cmd = ruggiero_feedback(R_EARTH + 20200.0, np.deg2rad(55.0),
                             eccentricity_gain=2000.0)
     shares = []

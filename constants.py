@@ -135,7 +135,7 @@ ATMOSPHERE_MAX_ALT = 1000.0  # km; density is zero above this
 # rho(alt) = LEO_RHO_0 * exp(-alt / LEO_SCALE_HEIGHT), with rho in kg/km^3.
 # Derived from the 300 km bin of the table above rather than restated, so a
 # correction to the table propagates instead of leaving five scenarios
-# carrying a stale literal. planner.algorithm_1 documents the unit
+# carrying a stale literal. lowthrust.planner.algorithm_1 documents the unit
 # convention; passing SI here understates drag by 10^9.
 LEO_REFERENCE_ALT = 300.0  # km
 _LEO_BIN = int(np.searchsorted(_H0, LEO_REFERENCE_ALT, side="right") - 1)

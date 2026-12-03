@@ -56,7 +56,7 @@ WET_MASS = 1630.0  # GPS IIF class
 AREA = 5.0
 ISP = 320.0
 MARGIN = 1.10
-# Drift-phase atmosphere parameters, matching planner.py's usage.
+# Drift-phase atmosphere parameters, matching lowthrust/planner.py's usage.
 RHO_0 = LEO_RHO_0
 H_0 = LEO_SCALE_HEIGHT
 C_D = 2.2
