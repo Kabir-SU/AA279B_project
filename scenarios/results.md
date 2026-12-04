@@ -324,7 +324,7 @@ Interpretation in docs/impulsive_deployment_findings.md (Sects. 3 and 6.6).
 Sizing the impulsive branch from impulsive_pareto...
 GPS Walker 24/6/1 from a 500 km / 55 deg parking orbit, 400 kg delivered per satellite.
 Impulsive: Isp 320 s, inert mass 0.12 of propellant.
-Electric:  Isp 3000 s, eta 0.65, 20 kg/kW power chain, tankage 0.12 of propellant.
+Electric:  Isp 3300 s, eta 0.65, 20 kg/kW power chain, tankage 0.12 of propellant.
 Electric RAAN by staggered departure: 69.0 d for the worst plane, leaving the spiral the rest of each deadline.
 
  deadline   imp dv   ele dv   imp wet   ele wet  imp prop  ele prop   pwr kg     kW   thrust     winner
@@ -335,11 +335,11 @@ Electric RAAN by staggered departure: 69.0 d for the worst plane, leaving the sp
      60 d   4.804    3.740      3270        --      2563 infeasible: deadline inside the RAAN stagger
      75 d   3.486    3.740      1607        --      1078  infeasible: power exceeds the vehicle
      90 d   3.404    3.740      1547        --      1024  infeasible: power exceeds the vehicle
-    100 d   3.394    3.740      1540      1463      1018       175      868   43.4   1.917N   electric
-    110 d   3.389    3.740      1536       957      1015       114      429   21.5   0.948N   electric
-    120 d   3.386    3.740      1534       791      1013        94      285   14.3   0.630N   electric
-    180 d   3.379    3.740      1529       571      1008        68       95    4.7   0.209N   electric
-    240 d   3.377    3.740      1528       527      1007        63       57    2.8   0.125N   electric
+    100 d   3.394    3.740      1540      1803      1018       197     1183   59.1   2.375N  impulsive
+    110 d   3.389    3.740      1536      1048      1015       114      520   26.0   1.044N   electric
+    120 d   3.386    3.740      1534       835      1013        91      333   16.7   0.669N   electric
+    180 d   3.379    3.740      1529       576      1008        63      106    5.3   0.212N   electric
+    240 d   3.377    3.740      1528       527      1007        58       63    3.1   0.126N   electric
 
 Lightest electric at 240 d: 527 kg vs 1528 kg impulsive (2.90x).
 Electric infeasible at: 45 d, 60 d, 75 d, 90 d.

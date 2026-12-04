@@ -321,10 +321,12 @@ against the real sim (`raan_phasing --ms`).
    | 40 d | 7.225 km/s | above the ceiling | infeasible | |
    | 60 d | 4.804 | 3270 kg | infeasible (inside the stagger) | impulsive |
    | 90 d | 3.404 | 1547 | infeasible (power) | impulsive |
-   | 100 d | 3.394 | 1540 | **1463** | electric |
+   | 100 d | 3.394 | 1540 | 1803 | impulsive |
+   | 110 d | 3.389 | 1536 | **1048** | electric |
    | 240 d | 3.377 | 1528 | **527** | electric, 2.90x |
 
-   The crossover moves from ~73 d to between 90 and 100 d, and the electric
+   Electric Isp is now 3300 s, the shared bus of `mee/constellation.py`
+   (it was 3000 s). The crossover moves from ~73 d to between 100 and 110 d, and the electric
    floor is now the 69 d stagger plus the power floor, not the power floor
    alone.
 

@@ -57,7 +57,7 @@ from sizing import (
 
 # Per-satellite transfer costs, both from this repo's own planners.
 IMPULSIVE_ISP = 320.0
-ELECTRIC_ISP = 3000.0
+ELECTRIC_ISP = 3300.0          # the shared 1200 kg, 20 kW bus (mee/constellation.py)
 ELECTRIC_ETA = 0.65
 # Edelbaum with no plane change reduces to the difference of circular
 # speeds; parking and target share an inclination.
