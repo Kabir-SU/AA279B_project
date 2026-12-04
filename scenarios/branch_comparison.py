@@ -3,8 +3,9 @@
 Run: python -m scenarios.branch_comparison
 
 This is the comparison the project exists to make. Both branches deploy the
-same Walker 24/6/1 shell from the same 300 km parking orbit; the question is
-what each costs to put a given satellite on station by a given deadline.
+same Walker 24/6/1 shell from the same 500 km / 55 deg parking orbit; the
+question is what each costs to put a given satellite on station by a given
+deadline.
 
 Two rules make the comparison honest, and both were learned the hard way:
 
@@ -29,12 +30,24 @@ proportional to wet, and
 The denominator going non-positive is a hard deadline floor: below it no
 vehicle of any size closes, because the power system needed to hit the date
 outweighs everything it could carry.
+
+RAAN is charged to the electric branch in time, not delta-v. Parking and
+target share 55 deg, so the Edelbaum spiral changes only the semimajor axis,
+and every satellite flies the same spiral. A satellite that waits t in the
+parking orbit before departing ends (Omega_dot_park - Omega_dot_GPS) * t
+behind one that left at once, so the six planes come from staggered
+departures. The worst plane needs 300 deg, which fixes the stagger; the
+spiral then has only the rest of the deadline, and that is what sizes the
+thrust. The impulsive optimiser reaches the same answer on its own: at this
+parking orbit its best drift orbit is the parking orbit itself.
 """
 
 import argparse
 
 import numpy as np
-from constants import DAY_TO_SEC, G0
+from constants import DAY_TO_SEC, G0, MU_EARTH, R_EARTH
+from lowthrust.phasing import j2_omega_dot
+from scenarios.impulsive_pareto import GPS_A, GPS_I, PARKING_A, PARKING_I
 from sizing import (
     ELECTRIC_SPECIFIC_MASS,
     XENON_TANK_FRACTION,
@@ -46,10 +59,15 @@ from sizing import (
 IMPULSIVE_ISP = 320.0
 ELECTRIC_ISP = 3000.0
 ELECTRIC_ETA = 0.65
-# lowthrust.planner.algorithm_1 for the 300 km / 28.5 deg -> GPS transfer, as
-# scenarios.gps_deployment prints it.
-ELECTRIC_DV = 8.4215          # km/s, essentially deadline-independent
+# Edelbaum with no plane change reduces to the difference of circular
+# speeds; parking and target share an inclination.
+ELECTRIC_DV = float(np.sqrt(MU_EARTH / PARKING_A) - np.sqrt(MU_EARTH / GPS_A))
 PAYLOAD = 400.0               # kg delivered to the slot, both branches
+# Departure stagger that buys the worst plane's RAAN; see the module docstring.
+WORST_RAAN = np.deg2rad(300.0)
+STAGGER_DAYS = WORST_RAAN / (
+    abs(j2_omega_dot(PARKING_A, 0.0, PARKING_I) - j2_omega_dot(GPS_A, 0.0, GPS_I))
+    * DAY_TO_SEC)
 
 
 def electric_vehicle(payload, dv, days, isp=ELECTRIC_ISP, eta=ELECTRIC_ETA,
@@ -95,12 +113,15 @@ def impulsive_dv(days):
 
 def compare(deadlines, impulsive_dvs):
     print(
-        f"GPS Walker 24/6/1 from a 300 km parking orbit, {PAYLOAD:.0f} kg "
+        f"GPS Walker 24/6/1 from a {PARKING_A - R_EARTH:.0f} km / "
+        f"{np.rad2deg(PARKING_I):.0f} deg parking orbit, {PAYLOAD:.0f} kg "
         f"delivered per satellite.\n"
         f"Impulsive: Isp {IMPULSIVE_ISP:.0f} s, inert mass 0.12 of propellant.\n"
         f"Electric:  Isp {ELECTRIC_ISP:.0f} s, eta {ELECTRIC_ETA}, "
         f"{ELECTRIC_SPECIFIC_MASS:.0f} kg/kW power chain, "
         f"tankage {XENON_TANK_FRACTION:.2f} of propellant.\n"
+        f"Electric RAAN by staggered departure: {STAGGER_DAYS:.1f} d for the "
+        f"worst plane, leaving the spiral the rest of each deadline.\n"
     )
     header = (f"{'deadline':>9} {'imp dv':>8} {'ele dv':>8} {'imp wet':>9} "
               f"{'ele wet':>9} {'imp prop':>9} {'ele prop':>9} "
@@ -113,12 +134,20 @@ def compare(deadlines, impulsive_dvs):
             print(f"{days:7.5g} d {'no impulsive plan places every slot':>40}")
             rows.append((days, None, None))
             continue
-        chem = impulsive_vehicle(PAYLOAD, dv_imp)
-        ele = electric_vehicle(PAYLOAD, ELECTRIC_DV, days)
+        try:
+            chem = impulsive_vehicle(PAYLOAD, dv_imp)
+        except ValueError:
+            print(f"{days:7.5g} d {dv_imp:7.3f} {'above the single-stage ceiling':>40}")
+            rows.append((days, None, None))
+            continue
+        spiral = days - STAGGER_DAYS
+        ele = electric_vehicle(PAYLOAD, ELECTRIC_DV, spiral) if spiral > 0 else None
         if ele is None:
+            why = ("deadline inside the RAAN stagger" if spiral <= 0
+                   else "power exceeds the vehicle")
             print(f"{days:7.5g} d {dv_imp:7.3f} {ELECTRIC_DV:8.3f} "
                   f"{chem.wet:9.0f} {'--':>9} {chem.propellant:9.0f} "
-                  f"{'infeasible: power exceeds the vehicle':>38}")
+                  f"{'infeasible: ' + why:>38}")
             rows.append((days, chem.wet, None))
             continue
         wet, prop, pmass, thrust, power_kw = ele
@@ -146,7 +175,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--deadlines", type=float, nargs="+",
-        default=[20, 30, 40, 60, 90, 120, 180, 240],
+        default=[20, 40, 45, 60, 75, 90, 100, 110, 120, 180, 240],
     )
     parser.add_argument(
         "--impulsive-dv", type=float, nargs="+",

@@ -161,23 +161,23 @@ Deployment complete at 4.970 days.
 
 ```
 plane 3 (target RAAN 180 deg)
-  direct transfer :  6319.0 m/s, 2.96 h  (plane change 83.50 deg)
-  Apa Problem 2   : a_D=  303.7 km alt, i_D= 28.50 deg, dV= 3996.1 m/s, ToF= 24.43 d
-  (relative-node transfer alone: 3985.9 m/s, 2.96 h)
+  direct transfer :  7208.3 m/s, 2.99 h  (plane change 110.00 deg)
+  Apa Problem 2   : a_D=  500.0 km alt, i_D= 55.00 deg, dV= 3372.9 m/s, ToF= 41.49 d
+  (relative-node transfer alone: 3372.4 m/s, 2.99 h)
   chosen          : drift
-  insertion calibrated: apsis bias +85.39 km, node -0.0226 deg, axis offset +1.668 km
+  insertion calibrated: apsis bias +76.43 km, node -0.0573 deg, axis offset +1.668 km
 
-  drift flown: departure at 24.320 d (planned 24.307 d), drift orbit a-R_E=305.2 km, i=28.503 deg
-  raise to drift orbit: 5.06 kg = 9.8 m/s
-  station-keeping flown: 12.88 kg over 12 burns = 25.0 m/s; Apa's analytic drag compensation budgets 9.6 m/s
+  drift flown: departure at 41.369 d (planned 41.370 d), drift orbit a-R_E=492.7 km, i=54.962 deg
+  raise to drift orbit: 2.25 kg = 5.9 m/s
+  station-keeping flown: 4.46 kg over 20 burns = 11.7 m/s; Apa's analytic drag compensation budgets 0.6 m/s
 
-Flown to 24.445 d under J2 + drag:
-  altitude  20199.49 km mean (target 20200)
+Flown to 41.495 d under J2 + drag:
+  altitude  20348.49 km mean (target 20200)
   e        0.000001
-  i         54.9997 deg (target 55.000)
-  RAAN err  +0.0244 deg
-  propellant 1177.15 kg of 1630 kg
-  mass       1630 kg wet = 184 kg payload + 1291 kg propellant + 155 kg inert
+  i         55.0158 deg (target 55.000)
+  RAAN err  -0.0014 deg
+  propellant 794.00 kg of 1200 kg
+  mass       1200 kg wet = 226 kg payload + 869 kg propellant + 104 kg inert
              (inert fraction 0.12, margin 1.10; single-stage ceiling 7009 m/s)
 ```
 
@@ -284,8 +284,8 @@ plots saved to scenarios/plots/leo_to_geo_case_a/
 `python -m scenarios.impulsive_pareto` -> **ok**
 
 ```
-24 satellites, 300 km / 28.5 deg parking -> GPS Walker 24/6/1
-Each vehicle 1630 kg wet, Isp 320 s, stage inert fraction 0.12 of propellant.
+24 satellites, 500 km / 55.0 deg parking -> GPS Walker 24/6/1
+Each vehicle 1200 kg wet, Isp 320 s, stage inert fraction 0.12 of propellant.
 Single-stage ceiling at this Isp: 7009 m/s.
 
 'total dv' sums all 24; the mass columns follow 'worst dv'. 'payload' excludes
@@ -293,24 +293,26 @@ stage hardware, so it is not the burnout mass.
 
  deadline   total dv  mean dv  worst dv  last arr  complete  propellant   inert  payload  planes
 ------------------------------------------------------------------------------------------------
-      1 d    136.54 km/s    5689     7188     0.12 d     1.00 d      1465 kg   176 kg    -11 kg  ......   <- no payload: stage cannot fly this
-      5 d    127.63 km/s    5318     6455     0.12 d     4.99 d      1422 kg   171 kg     38 kg  ......
-     10 d    124.47 km/s    5186     6385     8.20 d     9.98 d      1417 kg   170 kg     43 kg  .....D
-     15 d    123.64 km/s    5152     6363     8.20 d    14.97 d      1415 kg   170 kg     45 kg  .....D
-     20 d    116.30 km/s    4846     6352    16.29 d    19.96 d      1415 kg   170 kg     46 kg  ....DD
-     25 d    115.98 km/s    4832     6345    16.29 d    24.95 d      1414 kg   170 kg     46 kg  ....DD
-     30 d    106.78 km/s    4449     5881    24.43 d    29.94 d      1380 kg   166 kg     85 kg  ...DDD
-     35 d     99.82 km/s    4159     4758    32.82 d    34.94 d      1272 kg   153 kg    205 kg  ..DDDD
-     40 d     99.24 km/s    4135     4755    32.82 d    40.00 d      1272 kg   153 kg    206 kg  ..DDDD
-     45 d     96.52 km/s    4022     4200    41.27 d    44.99 d      1202 kg   144 kg    283 kg  .DDDDD
-     60 d     96.08 km/s    4004     4035    41.27 d    59.99 d      1179 kg   142 kg    309 kg  .DDDDD
+      1 d    143.49 km/s    5979     8077     0.12 d     1.00 d      1109 kg   133 kg    -42 kg  ......   <- no payload: stage cannot fly this
+      5 d    134.58 km/s    5608     7344     0.12 d     4.99 d      1084 kg   130 kg    -15 kg  ......   <- no payload: stage cannot fly this
+     10 d    133.75 km/s    5573     7275     0.12 d     9.98 d      1082 kg   130 kg    -12 kg  ......   <- no payload: stage cannot fly this
+     20 d    127.82 km/s    5326     7241    13.91 d    19.96 d      1081 kg   130 kg    -10 kg  .....D   <- no payload: stage cannot fly this
+     30 d    115.49 km/s    4812     7230    27.70 d    29.95 d      1080 kg   130 kg    -10 kg  ....DD   <- no payload: stage cannot fly this
+     40 d    114.91 km/s    4788     7225    27.70 d    39.98 d      1080 kg   130 kg    -10 kg  ....DD   <- no payload: stage cannot fly this
+     45 d     99.88 km/s    4162     6550    41.49 d    44.97 d      1051 kg   126 kg     23 kg  ...DDD
+     50 d     99.61 km/s    4150     6548    41.49 d    49.97 d      1051 kg   126 kg     23 kg  ...DDD
+     60 d     87.11 km/s    3629     4804    55.29 d    59.95 d       940 kg   113 kg    147 kg  ..DDDD
+     75 d     81.34 km/s    3389     3486    69.08 d    74.99 d       805 kg    97 kg    299 kg  .DDDDD
+     90 d     81.13 km/s    3380     3404    69.08 d    89.97 d       794 kg    95 kg    310 kg  .DDDDD
+    120 d     81.05 km/s    3377     3386    69.08 d   119.98 d       792 kg    95 kg    313 kg  .DDDDD
+    240 d     80.99 km/s    3374     3377    69.08 d   239.93 d       791 kg    95 kg    314 kg  .DDDDD
 
 planes column: . = direct transfer, D = drift maneuver (planes 0..5)
 'last arr' is the final transfer insertion; 'complete' adds the slot phasing
 that follows it, and is when the constellation is actually on station.
 
-No payload delivered at: 1 d.
-Payload per satellite 38 kg at 5 d to 309 kg at 60 d.
+No payload delivered at: 1 d, 5 d, 10 d, 20 d, 30 d, 40 d.
+Payload per satellite 23 kg at 45 d to 314 kg at 240 d.
 Interpretation in docs/impulsive_deployment_findings.md (Sects. 3 and 6.6).
 ```
 
@@ -320,23 +322,27 @@ Interpretation in docs/impulsive_deployment_findings.md (Sects. 3 and 6.6).
 
 ```
 Sizing the impulsive branch from impulsive_pareto...
-GPS Walker 24/6/1 from a 300 km parking orbit, 400 kg delivered per satellite.
+GPS Walker 24/6/1 from a 500 km / 55 deg parking orbit, 400 kg delivered per satellite.
 Impulsive: Isp 320 s, inert mass 0.12 of propellant.
 Electric:  Isp 3000 s, eta 0.65, 20 kg/kW power chain, tankage 0.12 of propellant.
+Electric RAAN by staggered departure: 69.0 d for the worst plane, leaving the spiral the rest of each deadline.
 
  deadline   imp dv   ele dv   imp wet   ele wet  imp prop  ele prop   pwr kg     kW   thrust     winner
 -------------------------------------------------------------------------------------------------------
-     20 d   6.352    8.421     14297        --     12408  infeasible: power exceeds the vehicle
-     30 d   5.881    8.421      7700        --      6518  infeasible: power exceeds the vehicle
-     40 d   4.755    8.421      3172        --      2475  infeasible: power exceeds the vehicle
-     60 d   4.035    8.421      2110      4890      1527      1217     3127  156.3   6.908N  impulsive
-     90 d   4.014    8.421      2087      1356      1506       338      578   28.9   1.277N   electric
-    120 d   4.009    8.421      2082       996      1501       248      319   15.9   0.704N   electric
-    180 d   4.006    8.421      2078       787      1498       196      168    8.4   0.371N   electric
-    240 d   4.004    8.421      2076       713      1497       177      114    5.7   0.252N   electric
+     20 d   7.241           above the single-stage ceiling
+     40 d   7.225           above the single-stage ceiling
+     45 d   6.550    3.740     21143        --     18521 infeasible: deadline inside the RAAN stagger
+     60 d   4.804    3.740      3270        --      2563 infeasible: deadline inside the RAAN stagger
+     75 d   3.486    3.740      1607        --      1078  infeasible: power exceeds the vehicle
+     90 d   3.404    3.740      1547        --      1024  infeasible: power exceeds the vehicle
+    100 d   3.394    3.740      1540      1463      1018       175      868   43.4   1.917N   electric
+    110 d   3.389    3.740      1536       957      1015       114      429   21.5   0.948N   electric
+    120 d   3.386    3.740      1534       791      1013        94      285   14.3   0.630N   electric
+    180 d   3.379    3.740      1529       571      1008        68       95    4.7   0.209N   electric
+    240 d   3.377    3.740      1528       527      1007        63       57    2.8   0.125N   electric
 
-Lightest electric at 240 d: 713 kg vs 2076 kg impulsive (2.91x).
-Electric infeasible at: 20 d, 30 d, 40 d.
+Lightest electric at 240 d: 527 kg vs 1528 kg impulsive (2.90x).
+Electric infeasible at: 45 d, 60 d, 75 d, 90 d.
 Interpretation in docs/low_thrust_constellation_research.md (items 13-15).
 ```
 

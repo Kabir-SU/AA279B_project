@@ -82,7 +82,7 @@ Source code is available at \url{https://github.com/Kabir-SU/AA279B_project}.
 % report_outline.md section 1 (1.5 p).
 
 \todo{Motivation: deploying a 24-satellite Walker 24/6/1 shell at GPS altitude
-from a shared 300~km parking orbit. Why the choice between chemical and
+from a shared 500~km, 55\degree\ parking orbit. Why the choice between chemical and
 \ac{ep} deployment matters (mass to orbit, deadline to operational
 constellation).}
 
@@ -145,7 +145,8 @@ parameter $F = 1$. Slot $s$ of plane $p$ has
     \label{eq:walker}
 \end{equation}
 where $u$ is the argument of latitude at epoch. All satellites are launched
-together into a 300~km, 28.5\degree\ circular parking orbit.
+together into a 500~km, 55\degree\ circular parking orbit. Parking and
+target share an inclination, so the six planes differ only in \ac{raan}.
 
 \subsection{Dynamics}
 Seven-component state $\vect{x} = [\vect{r}^\top, \vect{v}^\top, m]^\top$:
@@ -227,7 +228,7 @@ Table~\ref{tab:common}; they differ only in propulsion.
         & \multicolumn{2}{l}{\textbf{Common to both branches}} \\
         \midrule
         Target          & \multicolumn{2}{l}{Walker 24/6/1, $a = 26578$~km, $i = 55\degree$} \\
-        Parking orbit   & \multicolumn{2}{l}{300~km, 28.5\degree, one launch} \\
+        Parking orbit   & \multicolumn{2}{l}{500~km, 55\degree, one launch} \\
         Dynamics        & \multicolumn{2}{l}{\ac{eci}, J2 + drag, mass in state (DOP853)} \\
         Payload         & \multicolumn{2}{l}{400~kg delivered per satellite} \\
         Tankage         & \multicolumn{2}{l}{0.12 of propellant mass} \\
@@ -239,6 +240,7 @@ Table~\ref{tab:common}; they differ only in propulsion.
         Power chain     & ---             & $\eta = 0.65$, 20~kg/kW \\
         Eclipse         & not modelled    & thrust off in shadow \\
         Transfer        & Hohmann or Apa drift & steering laws (Sec.~\ref{sub:steering}) \\
+        \ac{raan}       & drift or direct plane change & staggered departure \\
         \bottomrule
     \end{tabular}
 \end{table}
@@ -281,12 +283,14 @@ parking and target planes. The plane change grows with the \ac{raan} gap,
     \cos\theta = \cos i_p \cos i_f + \sin i_p \sin i_f \cos\Delta\Om,
     \label{eq:plane-angle}
 \end{equation}
-from 26.5\degree\ at $\Delta\Om = 0$ to 83.5\degree\ at $180\degree$. Each
+from 0\degree\ at $\Delta\Om = 0$ to 110\degree\ at $180\degree$. Each
 plane therefore takes the cheaper of a \emph{direct} transfer, paying the
 full $\theta$ immediately, or Apa's \emph{drift} transfer: raise to a drift
 orbit $(a_D, i_D)$ chosen for minimum $\dv$ under a time-of-flight limit,
-let differential J2 regression close $\Delta\Om$, then transfer with only
-26.5\degree\ of plane change~\citep{apa_low-thrust_2026}. Only the powered
+let differential J2 regression close $\Delta\Om$, then transfer with no
+plane change~\citep{apa_low-thrust_2026}. From this parking orbit the
+optimal drift orbit is the parking orbit itself: it already regresses
+4.35\degree/day faster than the GPS planes, so the satellite simply waits. Only the powered
 arcs differ from Apa's, so the comparison isolates the propulsion. A two-burn
 phasing orbit~\citep[Ch.~6]{vallado_fundamentals_2013} then moves each
 satellite into its slot, costing
@@ -510,24 +514,83 @@ Normal thrust changes inclination at a rate proportional to $\cos\theta$ and
 % Experimental procedure; baseline; metrics; quantitative and qualitative analysis.
 
 \subsection{Validation against published cases}\label{sub:validation}
-% Before any mission result. Say what agreement does and does not prove.
-\subsubsection{Apa test case 1}
-\todo{re-walk of the published visiting sequence. Repository run reaches
-$e = 0.15$, three times outside Assumption~1.}
-
 \subsubsection{Kluever Case A}
-% Kabir. Confirm which formulation ships.
-\todo{204.638~d, $\dv = 5.8946$~km/s, $m_f/m_0 = 0.8335$ vs 199.0 / 5.675 / 0.8392.}
+\citet{kluever_averaging_2010} solves a minimum-time \ac{leo} to GEO transfer
+with eclipses using orbital averaging and a parameterized costate. The
+averaged model and costate optimizer of Section~\ref{sub:costate} reproduce
+it to within 4\% (Table~\ref{tab:case-a}). Flown in the full \ac{eci}
+propagation, the same solution reaches the target semimajor axis to within
+43~km but arrives at $e = 0.056$ rather than the planned $10^{-4}$: the
+averaged model does not track eccentricity, a point we return to in
+Section~\ref{sub:res-steering}. This case validates the costate law, not
+the Edelbaum planner.
+\begin{table}[h]
+    \centering
+    \caption{Kluever Case A.}
+    \label{tab:case-a}
+    \begin{tabular}{lccc}
+        \toprule
+        & Transfer time [d] & $\dv$ [km/s] & $m_f/m_0$ \\
+        \midrule
+        \citet{kluever_averaging_2010} & 199.0 & 5.675 & 0.8392 \\
+        This work                      & 204.6 & 5.895 & 0.8335 \\
+        Difference                     & $+2.8\%$ & $+3.9\%$ & $-0.7\%$ \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsubsection{Apa test case 1}
+Apa's first test case visits 12 of 20 satellites in \ac{leo} with an ion
+thruster; we re-fly their published visiting order with our implementation of
+their drift-orbit planner. It uses 134.5~kg of propellant over 1261~d against
+their 119.3~kg over 1438~d, errors of $+12.7\%$ and $-12.3\%$. The gap is
+not optimizer convergence or grid resolution. In our formulation every leg
+uses the full 150-day time-of-flight limit, because more drift time always
+buys a smaller inclination excursion near polar orbits, while Apa's legs
+average 131~d. Their drift-orbit problem must therefore contain a term, or
+a definition of time of flight, that ours does not, so we treat this case as
+a partial reproduction rather than a validation.
 
 \subsection{Impulsive deployment}\label{sub:res-impulsive}
-\todo{Pareto front over deadlines: 6.352~km/s at 20~d vs 4.004 at 240~d.
-Worked case: full Hohmann, 5139.5~m/s, 402.8~kg per satellite, complete at
-4.97~d.}
+A tighter deadline is bought with $\dv$ (Fig.~\ref{fig:pareto}): planes that
+cannot wait for J2 to align them pay a plane change of up to 110\degree,
+which no single stage can fly below 45~days. As the deadline relaxes, planes
+switch to waiting one at a time and the worst-case $\dv$ falls to the
+3.38~km/s coplanar Hohmann cost, reached at 69~days when the plane needing
+300\degree\ of regression can wait. Payload per 1200~kg vehicle rises from
+23~kg at 45~days to 310~kg at 90~days (Table~\ref{tab:pareto}), after which
+waiting buys almost nothing.
+\begin{table}[h]
+    \centering
+    \caption{Impulsive deployment front, 1200~kg wet per satellite. D = drift
+        (wait) transfer, $\cdot$ = direct, planes 0--5.}
+    \label{tab:pareto}
+    \begin{tabular}{rccc}
+        \toprule
+        Deadline [d] & Worst $\dv$ [km/s] & Payload [kg] & Planes \\
+        \midrule
+        30  & 7.230 & ---  & $\cdot\cdot\cdot\cdot$DD \\
+        45  & 6.550 & 23   & $\cdot\cdot\cdot$DDD \\
+        60  & 4.804 & 147  & $\cdot\cdot$DDDD \\
+        90  & 3.404 & 310  & $\cdot$DDDDD \\
+        240 & 3.377 & 314  & $\cdot$DDDDD \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+Flown under J2 and drag, the worst plane leaves the parking orbit within
+0.001~days of plan and arrives with a 0.001\degree\ \ac{raan} error, but
+148~km high (11~m/s to trim): the insertion calibration assumes the parking
+and target planes intersect, which they no longer do. Drag make-up during
+the wait is 11.7~m/s, against Apa's analytic 0.6~m/s.
 
 \begin{figure}[h]
     \centering
-    \includegraphics[width=4.5in]{impulsive_pareto_pareto.png}
-    \caption{Impulsive deployment cost against deadline.}
+    \includegraphics[width=\linewidth]{impulsive_pareto_pareto.png}
+    \caption{Impulsive deployment $\dv$ against deadline, worst and mean
+        satellite, for the 500~km, 55\degree\ parking orbit used here and a
+        300~km, 28.5\degree\ Cape alternative. Crosses lie above the
+        single-stage ceiling.}
     \label{fig:pareto}
 \end{figure}
 
@@ -575,10 +638,12 @@ execution noise''. Note the +5.3~km and 14~kg are the deadband, not the noise.}
 \end{figure}
 
 \subsection{Architecture comparison}\label{sub:res-comparison}
-\todo{crossover at 400~kg delivered: infeasible at 20/30/40~d; impulsive wins
-at 60~d (2110 vs 4890~kg); electric from 90~d (1356 vs 2087~kg); 713 vs
-2076~kg at 240~d (2.91$\times$). Electric spends about twice the $\dv$ and
-still wins on mass. Sensitivity to power-chain specific mass.}
+\todo{crossover at 400~kg delivered: impulsive infeasible below 45~d
+(single-stage ceiling); electric infeasible below 100~d (69~d \ac{raan}
+stagger plus power floor); impulsive only at 45--90~d (3270~kg at 60~d);
+electric wins from 100~d (1463 vs 1540~kg); 527 vs 1528~kg at 240~d
+(2.90$\times$). Electric $\dv$ 3.74 vs impulsive 3.38~km/s, so it wins on
+$\Isp$ alone. Sensitivity to power-chain specific mass.}
 \FloatBarrier
 
 \section{Conclusion}\label{sec:conclusion}

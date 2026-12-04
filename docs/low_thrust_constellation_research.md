@@ -269,6 +269,9 @@ against the real sim (`raan_phasing --ms`).
    **Done** — `scenarios/branch_comparison.py`, on
    `sizing.ElectricStage`.
 
+   **Superseded 2026-12-04 by the 500 km / 55° scenario**, see the end of
+   this item. The table below is the Cape (300 km / 28.5°) case.
+
    Wet mass per satellite for the same delivered payload:
 
    | deadline | impulsive Δv | impulsive wet | electric wet | |
@@ -302,6 +305,28 @@ against the real sim (`raan_phasing --ms`).
    counting the 453 kg power chain leaves it ~92 kg short of closing. The
    repo's low-thrust configuration sits in the regime where electric
    loses.
+
+   **500 km / 55° (current).** Parking and target share an inclination, so
+   Edelbaum reduces to V_park − V_GPS = 3.740 km/s, against 3.377 km/s
+   impulsive at long deadlines: electric no longer spends twice the Δv, it
+   wins on Isp alone. The comparison also now charges the electric branch
+   for RAAN, which the Cape version never did. It does so in time: identical
+   spirals, staggered departures, the worst plane waiting 69.0 d in parking
+   for 300° of relative regression, the spiral sized to the rest of the
+   deadline. Bang-bang phasing would buy the same RAAN with Δv as well as
+   time, so the stagger dominates it.
+
+   | deadline | impulsive Δv | impulsive wet | electric wet | |
+   |---|---|---|---|---|
+   | 40 d | 7.225 km/s | above the ceiling | infeasible | |
+   | 60 d | 4.804 | 3270 kg | infeasible (inside the stagger) | impulsive |
+   | 90 d | 3.404 | 1547 | infeasible (power) | impulsive |
+   | 100 d | 3.394 | 1540 | **1463** | electric |
+   | 240 d | 3.377 | 1528 | **527** | electric, 2.90x |
+
+   The crossover moves from ~73 d to between 90 and 100 d, and the electric
+   floor is now the 69 d stagger plus the power floor, not the power floor
+   alone.
 
 ### 5. Noise — thrust execution error done, the rest not started
 

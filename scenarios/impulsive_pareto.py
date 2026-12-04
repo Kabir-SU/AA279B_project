@@ -2,8 +2,8 @@
 
 Run: python -m scenarios.impulsive_pareto
 
-One launch into a 300 km / 28.5 deg Cape parking orbit carries all 24
-satellites. For each target plane the planner takes the cheaper of two options:
+One launch into a 500 km / 55 deg parking orbit carries all 24 satellites,
+each a 1200 kg vehicle. For each target plane the planner takes the cheaper of two options:
 
 * a direct transfer at the relative node, paying the full dihedral angle, which
   is fast and expensive;
@@ -32,11 +32,11 @@ from impulsive.planner import optimize_drift_orbit
 from sizing import INERT_FRACTION, max_stage_delta_v, payload_for_wet_mass
 from transfers import hohmann_split
 
-PARKING_A = R_EARTH + 300.0
-PARKING_I = np.deg2rad(28.5)
+PARKING_A = R_EARTH + 500.0
+PARKING_I = np.deg2rad(55.0)
 GPS_A = R_EARTH + 20200.0
 GPS_I = np.deg2rad(55.0)
-WET_MASS = 1630.0
+WET_MASS = 1200.0
 ISP = 320.0
 PLANES, PER_PLANE = 6, 4
 RHO_0 = LEO_RHO_0
@@ -229,10 +229,10 @@ def configure(parking_alt, parking_inc_deg, wet_mass):
 def plot_fronts(deadlines, path=None):
     """Delta-v per satellite against deadline, for two parking orbits.
 
-    The Cape rideshare start (300 km, 28.5 deg, this module's own case) and
-    the presentation scenario's start (500 km, 55 deg, 1200 kg). Even the
-    second needs a plane change for every plane but one, because the GPS
-    planes are 60 deg apart in RAAN, so its front has the same shape.
+    The study's start (500 km, 55 deg, 1200 kg, this module's own case) and
+    a Cape rideshare alternative (300 km, 28.5 deg, 1630 kg). Even the first
+    needs a plane change for every plane but one, because the GPS planes are
+    60 deg apart in RAAN, so both fronts have the same shape.
     """
     from pathlib import Path
 
@@ -240,8 +240,8 @@ def plot_fronts(deadlines, path=None):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    cases = [("Cape rideshare: 300 km, 28.5°", 300.0, 28.5, 1630.0, "#53565a"),
-             ("the scenario: 500 km, 55°", 500.0, 55.0, 1200.0, "#8c1515")]
+    cases = [("this study: 500 km, 55°", 500.0, 55.0, 1200.0, "#8c1515"),
+             ("Cape rideshare: 300 km, 28.5°", 300.0, 28.5, 1630.0, "#53565a")]
     fig, ax = plt.subplots(figsize=(11, 6.2), dpi=144)
     for label, alt, inc, wet, colour in cases:
         configure(alt, inc, wet)
@@ -277,7 +277,7 @@ def plot_fronts(deadlines, path=None):
     out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out, bbox_inches="tight")
     plt.close(fig)
-    configure(300.0, 28.5, 1630.0)          # leave the module as it was found
+    configure(500.0, 55.0, 1200.0)          # leave the module as it was found
     print(f"wrote {out}")
 
 
@@ -285,10 +285,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--deadlines", type=float, nargs="+",
-        default=[1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 60],
+        default=[1, 5, 10, 20, 30, 40, 45, 50, 60, 75, 90, 120, 240],
     )
     parser.add_argument("--plot", action="store_true",
-                        help="Sweep the Cape case and the scenario's 500 km / 55 deg start, "
+                        help="Sweep this study's 500 km / 55 deg start and the Cape case, "
                              "and plot both fronts.")
     args = parser.parse_args()
     if args.plot:

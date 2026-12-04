@@ -1,10 +1,10 @@
-"""300 km / 28.5 deg Cape parking -> GPS Walker 24/6/1 by thrust-drift-thrust.
+"""500 km / 55 deg parking -> GPS Walker 24/6/1 by thrust-drift-thrust.
 
 Run: python -m scenarios.gps_impulsive_drift --plane 3
 
 The realistic counterpart to scenarios.gps_impulsive, which parks equatorially
-and so gets RAAN for free. Here the parking plane is fixed at the launch site
-latitude, RAAN must be bought, and the architecture is Apa's three-phase
+and so gets RAAN for free. Here the parking plane is fixed at 55 deg, the
+target inclination, so RAAN is the only plane change and must be bought, and the architecture is Apa's three-phase
 maneuver with impulsive legs (impulsive/planner.py):
 
     raise to the drift orbit -> drift until the plane lines up -> insert
@@ -48,11 +48,11 @@ from sim import Satellite, Simulator, Thruster
 from sizing import INERT_FRACTION, max_stage_delta_v
 from transfers import hohmann_split, transfer_burns
 
-PARKING_A = R_EARTH + 300.0
-PARKING_I = np.deg2rad(28.5)  # Cape Canaveral latitude; no launcher plane change
+PARKING_A = R_EARTH + 500.0
+PARKING_I = np.deg2rad(55.0)  # the target inclination; only RAAN separates the planes
 GPS_A = R_EARTH + 20200.0
 GPS_I = np.deg2rad(55.0)
-WET_MASS = 1630.0  # GPS IIF class
+WET_MASS = 1200.0
 AREA = 5.0
 ISP = 320.0
 MARGIN = 1.10

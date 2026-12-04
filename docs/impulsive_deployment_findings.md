@@ -539,6 +539,33 @@ separately.
 
 ---
 
+### 6.7 Switch to the 500 km / 55° parking orbit **[M]**
+
+On 2026-12-04 the impulsive scenarios moved to the parking orbit the
+low-thrust side already used (500 km, 55°, 1200 kg wet), so the whole report
+describes one mission. §§6.1–6.6 above are the 300 km / 28.5° Cape case and
+stay as they were; `impulsive_pareto --plot` still draws both fronts.
+
+What changes when parking and target share 55°:
+
+- **The plane angle runs from 0° to 110°** (§6.1 table, last row). Direct
+  transfers are coplanar for one plane and impossible for the rest: below
+  45 days the worst satellite needs more than the 7009 m/s ceiling.
+- **The optimal drift orbit is the parking orbit.** Problem 2 returns
+  a_D = 500 km, i_D = 55°: parking already regresses 4.35°/day faster than
+  GPS, so "drift" means wait. The plane needing 300° of relative regression
+  fixes the floor at **69.08 d** (41.27 d from the Cape).
+- **The relaxed end is cheaper:** 3.377 km/s at 240 d against 4.004, the
+  coplanar Hohmann cost with no plane change left. Payload 314 kg of 1200.
+- **The drift flight check regresses in altitude.** `gps_impulsive_drift
+  --plane 3` departs within 0.001 d of plan, RAAN error −0.0014°, but arrives
+  at **20348 km mean, 148 km high** (Cape: 20199.5). The insertion is
+  calibrated at the relative node of drift and target planes, which is
+  ill-defined once they coincide, so the calibration and the flown departure
+  sit at different arguments of latitude. About 11 m/s to trim at GPS. Fix:
+  calibrate from the actual departure state rather than the relative node.
+- **Drag make-up:** 11.7 m/s flown against Apa's analytic 0.6 m/s.
+
 ## 7. Attempting to validate `lowthrust/planner.py` against Apa's test case 1
 
 `python -m scenarios.apa_reproduction --samples 20 181`

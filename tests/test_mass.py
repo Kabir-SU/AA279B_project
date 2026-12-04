@@ -98,7 +98,7 @@ def test_the_gps_scenarios_deliver_far_less_than_their_wet_mass():
     assert payload_for_wet_mass(500.0, 5.1394, 320.0).payload == pytest.approx(
         49.0, abs=1.0
     )
-    # impulsive_pareto, the 60 day deadline's worst satellite.
+    # impulsive_pareto's Cape case (findings 6.6), the 60 day worst satellite.
     assert payload_for_wet_mass(1630.0, 4.035, 320.0).payload == pytest.approx(
         309.0, abs=2.0
     )
