@@ -1,0 +1,514 @@
+% Use IONconf.cls when it is next to this file (drop it in, as in the LuGRE
+% and lunar-lander reports); otherwise fall back to article so the draft
+% still compiles.
+\IfFileExists{IONconf.cls}
+    {\documentclass[letterpaper,times]{IONconf}}
+    {\documentclass[letterpaper,11pt]{article}\usepackage[margin=1in]{geometry}}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Packages
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{bm}
+\usepackage{graphicx}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage[flushleft]{threeparttable}
+\usepackage{float}
+\usepackage{placeins}
+\usepackage{gensymb}
+\usepackage{url}
+\usepackage{natbib}
+\usepackage[hidelinks]{hyperref}    % after the packages it patches
+% Extra packages. Loaded after hyperref (glossaries must come after it).
+\usepackage[acronym,nomain,nonumberlist,shortcuts]{glossaries}
+\makeglossaries
+% \ac{key}, \acp{key} (plural), \acs{key} (short only), \acl{key} (long only).
+% Overleaf runs makeglossaries automatically; locally use latexmk.
+\newacronym{coe}{COE}{classical orbital elements}
+\newacronym{ep}{EP}{electric propulsion}
+\newacronym{eci}{ECI}{Earth-centered inertial}
+\newacronym{gps}{GPS}{Global Positioning System}
+\newacronym{gve}{GVE}{Gauss variational equations}
+\newacronym[sort=isp]{isp}{$I_\text{sp}$}{specific impulse}
+\newacronym{leo}{LEO}{low Earth orbit}
+\newacronym{mee}{MEE}{modified equinoctial elements}
+\newacronym{raan}{RAAN}{right ascension of the ascending node}
+\newacronym{rtn}{RTN}{radial, transverse, normal}
+\newacronym{slsqp}{SLSQP}{sequential least-squares quadratic programming}
+\newacronym{sso}{SSO}{Sun-synchronous orbit}
+\newacronym{vop}{VOP}{variation of parameters}
+\usepackage{xcolor}
+
+% Notation. Agree these once with Kabir before either of you writes the
+% steering-law sections (report_outline.md, "The seam").
+\newcommand{\vect}[1]{\bm{#1}}
+\newcommand{\unit}[1]{\hat{\bm{#1}}}
+\newcommand{\dv}{\Delta v}
+\newcommand{\Isp}{I_\text{sp}}
+\newcommand{\RE}{R_\oplus}
+\newcommand{\muE}{\mu_\oplus}
+\newcommand{\Om}{\Omega}            % RAAN
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+
+% Figures: flat copies in figures/, named <scenario>_<plot>.png after
+% scenarios/plots/<scenario>/<plot>.png, so the report folder uploads to
+% Overleaf on its own.
+\graphicspath{{figures/}}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\title{Chemical versus Electric Deployment of a GPS-like Walker Constellation}
+
+\author{
+    Colin Skinner, Kabir Cheema, \textit{Stanford University}
+    \vspace{1mm} \\
+    \{\href{mailto:colin13@stanford.edu}{colin13}, \href{mailto:TODO@stanford.edu}{TODO}\}@stanford.edu % <- removes trailing whitespace
+    }
+
+\begin{document}
+
+\maketitle
+
+Source code is available at \url{https://github.com/Kabir-SU/AA279B_project}.
+
+% \section*{Abstract}
+% ~300 words. Write last.
+
+\section{Introduction}\label{sec:intro}
+% Motivation for the problem; significance of the problem.
+% report_outline.md section 1 (1.5 p).
+
+\todo{Motivation: deploying a 24-satellite Walker 24/6/1 shell at GPS altitude
+from a shared 300~km parking orbit. Why the choice between chemical and
+\ac{ep} deployment matters (mass to orbit, deadline to operational
+constellation).}
+
+The question this study answers: \emph{what does each architecture cost to
+put a satellite on station by a given deadline?} Two rules keep the
+comparison honest:
+\begin{enumerate}
+    \item Delivered payload is held fixed. Burnout mass is not payload: tanks,
+          engine and power system arrive too.
+    \item Each branch pays for speed in its own currency. \todo{one paragraph
+          on the asymmetry: chemical pays in $\dv$, electric in power-plant mass.}
+\end{enumerate}
+
+% Do not give the crossover number here; Section 5 earns it.
+\todo{Contributions paragraph: two architectures, four steering laws, a
+deadline-dependent comparison.}
+
+\section{Related Work}\label{sec:related}
+% Prior approaches; limitations in prior work; comparison with ours.
+% Source: docs/low_thrust_constellation_research.md, "What each paper contributes".
+
+\subsection{Low-thrust transfer planning}
+\citet{morante_survey_2021} survey low-thrust trajectory optimization and
+frame it as a hybrid optimal control problem, with continuous states and
+controls alongside discrete decisions such as sequences and thrust/coast
+structure. That framing motivates our split between the architecture choice
+(which branch, which deadline) and the continuous transfer underneath it.
+The cheapest continuous method is Edelbaum's analytic solution for a
+circle-to-circle transfer with a plane change. \citet{kluever_using_2011}
+uses Kechichian's optimal-control form of it, which gives closed-form time
+histories of semimajor axis, inclination and yaw angle, and extends it to
+coast through Earth-shadow eclipses. Its assumptions are continuous thrust,
+constant thrust acceleration, a quasi-circular orbit and a yaw angle held
+constant over each revolution. Eccentricity is assumed to stay zero, not
+controlled, and Kluever notes that the method does not accurately predict
+the eccentricity history. At the other end, direct methods refine a transfer
+against explicit constraints: \citet{leomanni_optimal} use regularized
+dynamics, a Lyapunov-based initial guess and direct collocation with eclipse
+constraints to trade fuel against time of flight, and
+\citet{tracy_low-thrust_2021} show that the Kustaanheimo--Stiefel
+transformation linearizes the perturbed dynamics well enough to converge
+from no initial guess. \citet{kim_continuous_2005} reuses solved transfers
+across related problems through symmetry and homotopy, which suits a
+constellation whose slots differ mainly in \ac{raan}. These methods cost
+far more to set up than a steering law, and none targets a deadline-indexed
+deployment directly.
+
+\subsection{Feedback guidance}
+\citet{ruggiero_low-thrust_2011} derive closed-loop laws from the Gauss form
+of the Lagrange planetary equations, giving the thrust direction that
+changes each orbital element fastest, its best achievable rate, and
+efficiency thresholds that insert coasts. The model is two-body motion plus
+thrust, and the laws are instantaneously optimal per element rather than
+optimal for a coupled transfer. \citet{varga_many-revolution} build on
+Petropoulos's Q-law, a Lyapunov feedback law that steers to reduce an
+estimate of time-to-go, and reformulate it in equinoctial elements to avoid
+the singularities of circular and equatorial orbits. They add J2 and coasting
+in eclipse, and tune the law's parameters with a multi-objective genetic
+algorithm (NSGA-II) to trace a time versus propellant Pareto front. Both
+leave the final true anomaly free, so neither places a satellite in a
+particular slot.
+
+\subsection{Multi-target deployment and drift orbits}
+\citet{apa_low-thrust_2026} plan multi-client servicing in \ac{leo} with a
+thrust--coast--thrust transfer that parks in a drift orbit until differential
+J2 precession closes the \ac{raan} gap. The drift altitude and inclination
+are optimized by nonlinear programming for minimum fuel under a time-of-flight
+limit, with secular J2, drag, eclipse and mass depletion in the timing.
+Costs are tabulated over initial mass and departure time and interpolated
+inside a genetic algorithm that chooses the visiting order. The powered arcs
+are Edelbaum transfers, so the method inherits a near-circular assumption
+(their Assumption~1, $e \le 0.05$), and phasing within the plane is
+estimated after the optimization rather than inside it. Servicing is
+sequential, so independent satellites racing a common deadline need a
+different scheduling problem. We use their drift-orbit mechanism and their
+time-marched Edelbaum planner (Section~\ref{sub:edelbaum}) and test
+Assumption~1 directly (Section~\ref{sub:validation}).
+
+\subsection{Eclipse modelling}
+\citet{sumanth_computation_2019} gives a closed-form sunlit fraction for a
+circular orbit under a cylindrical Earth shadow, as a function of the Sun's
+elevation above the orbit plane. It is an orbit average: it neither locates
+eclipse entry and exit nor models the penumbra. We use it as the duty-cycle
+factor in the Edelbaum planner, Eq.~\eqref{eq:eclipse}, while the propagator
+gates thrust on the instantaneous cylindrical shadow. The gap between the two
+is one of the ways an open-loop plan drifts from what the spacecraft flies.
+
+\subsection{Comparison with this work}
+\todo{What prior work leaves out: a deadline-indexed, equal-payload comparison
+of both architectures, with each steering law flown in a full \ac{eci}
+propagation rather than only in its own averaged model.}
+
+\section{Problem Statement}\label{sec:problem}
+% Mathematical formulation; diagrams of the problem.
+
+\subsection{Target constellation}
+\todo{Walker 24/6/1 at $a = 26578$~km, $i = 55\degree$: RAAN spacing
+$360\degree/P$, in-plane spacing $360\degree/(T/P)$, inter-plane phase
+$F\cdot 360\degree/T$. Injection into a common 300~km parking orbit.}
+
+\subsection{Dynamics}
+Seven-component state $\vect{x} = [\vect{r}^\top, \vect{v}^\top, m]^\top$:
+\begin{equation}
+    \dot{\vect{r}} = \vect{v}, \qquad
+    \dot{\vect{v}} = -\frac{\muE}{r^3}\vect{r} + \vect{a}_{J_2} + \vect{a}_\text{drag}
+                    + \frac{T(t)}{m}\,\unit{u}(t), \qquad
+    \dot{m} = -\frac{T(t)}{\Isp g_0},
+    \label{eq:eom}
+\end{equation}
+\todo{define $\vect{a}_{J_2}$ (Vallado Eq.~8-37), drag with co-rotating
+atmosphere, cylindrical shadow gating $T(t)$.}
+
+\subsection{Deployment problem}
+\todo{Decision variables, constraints and objective for each branch. Objective:
+initial mass in \ac{leo} for a fixed delivered payload by deadline $t_f$.}
+
+% \begin{figure}[h]
+%     \centering
+%     \includegraphics[width=4in]{TODO}
+%     \caption{Deployment geometry: parking orbit, transfer, target planes.}
+%     \label{fig:geometry}
+% \end{figure}
+
+\section{Approach}\label{sec:approach}
+% Proposed algorithm; diagrams of its components; design decisions.
+% report_outline.md sections 2, 4 and 5.
+
+\subsection{Models and common interfaces}\label{sub:models}
+\todo{Propagator (DOP853, J2, drag, eclipse, mass in state). Propulsion:
+chemical at $\Isp = 320$~s with inert fraction 0.12; electric at
+$\Isp = 3000$--3300~s, $\eta = 0.65$, specific-mass power chain.}
+
+\paragraph{The steering contract.} Every law is a closure
+$\texttt{command}(t, \vect{x}) \mapsto (\text{throttle}, \unit{u})$, so two laws
+can be flown from an identical injection state with nothing else changed.
+\todo{one diagram: planner $\to$ command $\to$ propagator.}
+
+\subsection{Impulsive branch}\label{sub:impulsive}
+\todo{Planner and deployment architecture: patched-conic transfers,
+\ac{rtn} targeted burns, waiting for the relative node.}
+
+\subsection{Electric branch: steering laws}\label{sub:steering}
+% Use the same four-part template for each law so the section reads as one
+% argument: what it controls / how it steers / what it cost / when to use it.
+\todo{coverage matrix: which law closes on which element.}
+\subsubsection{Edelbaum open loop}\label{sub:edelbaum}
+The formulas for Edelbaum's equations are extracted from Kluver~\citep{kluever_using_2011}. For a transfer from $(a_i, i_i)$ to $(a_f, i_f)$, the circular speeds
+are $V_{i,f} = \sqrt{\muE / a_{i,f}}$ and $\Delta i = i_f - i_i$, the total
+velocity change and the initial yaw angle for a transfer with a constant thrust acceleration are
+\begin{align}
+    \dv_f &= \sqrt{V_i^2 + V_f^2 - 2 V_i V_f \cos\!\left(\tfrac{\pi}{2}\Delta i\right)},
+    \label{eq:edel-dv} \\
+    \tan\beta_0 &= \frac{\sin\!\left(\tfrac{\pi}{2}|\Delta i|\right)}
+                       {V_i / V_f - \cos\!\left(\tfrac{\pi}{2}\Delta i\right)}.
+    \label{eq:edel-beta0}
+\end{align}
+Parameterized by the accumulated velocity change $\dv \in [0, \dv_f]$, the
+semimajor axis, inclination and yaw angle along the transfer are as follows:
+\begin{align}
+    a(\dv) &= \frac{\muE}{V_i^2 + \dv^2 - 2 V_i \dv \cos\beta_0},
+    \label{eq:edel-a} \\
+    i(\dv) &= i_i + \frac{2}{\pi}\,\operatorname{sgn}(\Delta i)
+              \left[\tan^{-1}\!\left(\frac{\dv - V_i\cos\beta_0}{V_i\sin\beta_0}\right)
+              + \frac{\pi}{2} - \beta_0\right],
+    \label{eq:edel-i} \\
+    \tan\beta(\dv) &= \frac{V_i \sin\beta_0}{V_i\cos\beta_0 - \dv}.
+    \label{eq:edel-beta}
+\end{align}
+In Kluver, the equations are parameterized by time (in which $\dv (t) = f t$), but since mass depletes, the force is not held constant, so the total quantity is used rather than simply time. Subsequently, the $\dv$ grid links time with mass depletion, drag and eclipse, following Algorithm~1 of~\citet{apa_low-thrust_2026}. On step $j \to j+1$,
+\begin{align}
+    m_{j+1} &= m_j \exp\!\left(-\frac{T}{\bar m_j f_{t,j}}\,
+                                \frac{\dv_{j+1} - \dv_j}{\Isp g_0}\right),
+    \qquad \bar m_j = \tfrac{1}{2}(m_j + m_{j+1}),
+    \label{eq:edel-mass} \\
+    f_{d,j} &= \frac{S \rho_0 C_D}{4}
+               \left[\frac{V_j^2}{m_j} e^{-(a_j - \RE)/H_0}
+                   + \frac{V_{j+1}^2}{m_{j+1}} e^{-(a_{j+1} - \RE)/H_0}\right],
+    \label{eq:edel-drag} \\
+    f_{t,j} &= \frac{T}{\bar m_j} - f_{d,j}\cos\bar\beta_j,
+    \qquad \bar\beta_j = \tfrac{1}{2}(\beta_j + \beta_{j+1}),
+    \label{eq:edel-net} \\
+    t_{j+1} &= t_j + \frac{\dv_{j+1} - \dv_j}{f_{t,j}\, w_j},
+    \label{eq:edel-time} \\
+    \Om_{j+1} &= \Om_j - \frac{3}{2} J_2 \sqrt{\frac{\muE}{a_j^3}}
+                 \left(\frac{\RE}{a_j}\right)^{2} \cos i_j \,(t_{j+1} - t_j),
+    \label{eq:edel-raan}
+\end{align}
+where $w_j \in (0, 1]$ is the sunlit fraction of the orbit. The factor
+$T / (\bar m_j f_{t,j}) \ge 1$ in Eq.~\eqref{eq:edel-mass} charges the
+propellant spent cancelling drag: the thruster runs at the full $T/\bar m_j$
+for as long as the net acceleration $f_{t,j}$ needs to deliver the step.
+\citet{apa_low-thrust_2026} omit it; since $\bar m_j$ and $f_{t,j}$ depend on
+$m_{j+1}$, Eqs.~\eqref{eq:edel-mass}--\eqref{eq:edel-net} are solved by fixed-point
+iteration. With
+$\sin\beta_s = \unit{h}\cdot\unit{s}$ the Sun's elevation above the orbit plane
+($\unit{h}$ the orbit normal, $\unit{s}$ the Sun direction), the cylindrical
+shadow model gives~\citep{sumanth_computation_2019}
+\begin{equation}
+    w = \begin{cases}
+        1, & |\sin\beta_s| \ge \RE / a, \\[2pt]
+        1 - \dfrac{1}{\pi}\cos^{-1}\!\left(
+            \dfrac{\sqrt{1 - (\RE/a)^2}}{\cos\beta_s}\right), & \text{otherwise.}
+    \end{cases}
+    \label{eq:eclipse}
+\end{equation}
+A step with $f_{t,j} \le 0$ or $w_j = 0$ has no net along-track acceleration
+and the transfer is declared infeasible.
+
+\paragraph{Steering.} The planned profile $\beta(t)$ and node $\Om(t)$ are
+replayed open loop. In the local frame $(\unit{r}, \unit{t}, \unit{n})$, with
+$\unit{t} = \unit{n}\times\unit{r}$, the commanded direction is
+\begin{equation}
+    \unit{u} = \cos\beta\,\unit{t}
+             + s\,\sin\beta\;\operatorname{sgn}\!\left(\unit{r}\cdot\unit{\ell}_\Om\right)\unit{n},
+    \qquad \unit{\ell}_\Om = [\cos\Om,\ \sin\Om,\ 0]^\top,
+    \label{eq:edel-steer}
+\end{equation}
+where $s = +1$ to raise inclination and $-1$ to lower it. The normal component
+reverses each half revolution on the \emph{planned} node $\unit{\ell}_\Om$,
+which stays defined at zero inclination where the instantaneous node does
+not; without the reversal the plane change cancels over a revolution. Thrust
+is zero in shadow.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\subsubsection{Ruggiero feedback}\label{sub:ruggiero}
+
+\paragraph{Per-element directions.} For each controlled element the thrust
+direction that maximizes its rate, from the \acp{gve}, is~\citep[Table~1]{ruggiero_low-thrust_2011}
+\begin{align}
+    \unit{u}_a &= \sin\alpha_a\,\unit{r} + \cos\alpha_a\,\unit{t}, &
+    \tan\alpha_a &= \frac{e\sin\nu}{1 + e\cos\nu},
+    \label{eq:rug-dir-a} \\
+    \unit{u}_e &= \sin\alpha_e\,\unit{r} + \cos\alpha_e\,\unit{t}, &
+    \tan\alpha_e &= \frac{\sin\nu}{\cos\nu + \cos E},
+    \label{eq:rug-dir-e} \\
+    \unit{u}_i &= \operatorname{sgn}(\cos\theta)\,\unit{n}, &
+    \theta &= \omega + \nu,
+    \label{eq:rug-dir-i}
+\end{align}
+with $\nu$ the true anomaly, $E$ the eccentric anomaly and $\theta$ the
+argument of latitude. $a$ and $e$ are steered in plane and $i$ purely out of
+plane, so the three compete for one thrust vector.
+
+\paragraph{Best achievable rates.} With thrust acceleration $f = T/m$,
+mean motion $n$, semilatus rectum $p$ and $h = \sqrt{\muE p}$, the maximum
+rates over direction and true anomaly are~\citep[Table~4]{ruggiero_low-thrust_2011}
+\begin{equation}
+    \dot a_\text{max} = \frac{2f}{n}\sqrt{\frac{1+e}{1-e}}, \qquad
+    \dot e_\text{max} = 2f\sqrt{\frac{p}{\muE}}, \qquad
+    \dot i_\text{max} = \frac{f\,a\,(1+e)}{h}.
+    \label{eq:rug-rates}
+\end{equation}
+
+\paragraph{Blend.} Each direction is weighted by the time its element would
+take to close at its best rate. With errors
+$\delta x = x_\text{target} - x$ for $x \in \{a, e, i\}$,
+\begin{equation}
+    \vect{d} = \sum_{x \in \{a,e,i\}} g_x \frac{\delta x}{\dot x_\text{max}}\,\unit{u}_x,
+    \qquad
+    g_a = g_i = 1, \quad
+    g_e = 1 + G_e\left(\frac{e}{e_\text{lim}}\right)^{2},
+    \label{eq:rug-blend}
+\end{equation}
+\begin{equation}
+    \unit{u} = \frac{\vect{d}}{\|\vect{d}\|}, \qquad
+    \text{throttle} = \min\!\left(1,\ \frac{\|\vect{d}\|}{\tau}\right).
+    \label{eq:rug-command}
+\end{equation}
+The weights are times-to-go rather than relative errors because the target
+eccentricity is zero, so $\delta e / e_\text{target}$ is undefined for the
+one element the law exists to hold. The eccentricity gain $g_e$ leaves $e$
+alone while it is harmless and lets it dominate as it nears $e_\text{lim}$.
+$\|\vect{d}\|$ has units of seconds, so the taper $\tau$ ramps the throttle
+down over the last $\tau$ seconds of remaining work instead of normalizing a
+vector that has shrunk to rounding noise. The thruster coasts in shadow and
+inside the deadband $|\delta a| \le \epsilon_a$, $|\delta e| \le \epsilon_e$,
+$|\delta i| \le \epsilon_i$. \ac{raan} is not controlled.
+
+\subsubsection{Costate optimal}\label{sub:costate}
+% Kabir.
+\todo{Hamiltonian minimization; costates at nodes found by \ac{slsqp}. State
+what it leaves free (RAAN, argument of perigee).}
+
+\subsubsection{Bang-bang phasing}\label{sub:phasing}
+\todo{$\pm$ along-track thrust; differential J2 nodal regression. Say
+explicitly that this is low-thrust electric (0.80~N, 20~kW, $\Isp = 3300$~s).}
+
+\paragraph{Why RAAN is excluded from the feedback and costate laws.}
+\todo{cheaper with launch timing or phasing; 60\degree\ switch offset drops
+achieved inclination 54.94\degree\ $\to$ 33.88\degree.}
+
+\subsection{Thrust execution noise}\label{sub:noise-method}
+\todo{throttle error $\sigma_T$ and per-axis pointing error $\sigma_\theta$,
+zero-order hold of 300~s; same seeds for both laws; per-revolution mean
+elements as the metric.}
+
+\subsection{Vehicle sizing}\label{sub:sizing}
+\todo{closed-form electric sizing; the non-positive denominator is the hard
+deadline floor.}
+
+\section{Results}\label{sec:results}
+% Experimental procedure; baseline; metrics; quantitative and qualitative analysis.
+
+\subsection{Validation against published cases}\label{sub:validation}
+% Before any mission result. Say what agreement does and does not prove.
+\subsubsection{Apa test case 1}
+\todo{re-walk of the published visiting sequence. Repository run reaches
+$e = 0.15$, three times outside Assumption~1.}
+
+\subsubsection{Kluever Case A}
+% Kabir. Confirm which formulation ships.
+\todo{204.638~d, $\dv = 5.8946$~km/s, $m_f/m_0 = 0.8335$ vs 199.0 / 5.675 / 0.8392.}
+
+\subsection{Impulsive deployment}\label{sub:res-impulsive}
+\todo{Pareto front over deadlines: 6.352~km/s at 20~d vs 4.004 at 240~d.
+Worked case: full Hohmann, 5139.5~m/s, 402.8~kg per satellite, complete at
+4.97~d.}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=4.5in]{impulsive_pareto_pareto.png}
+    \caption{Impulsive deployment cost against deadline.}
+    \label{fig:pareto}
+\end{figure}
+
+\subsection{Electric steering laws}\label{sub:res-steering}
+\todo{Edelbaum: e grows to 0.102, perigee hits the guard 1.6\% short.
+Vandenberg contrast: 7.8\degree\ over 9.2~d on 27~kg at $e = 0.0017$.
+Ruggiero Cape: 596.61~km, $e = 9.2\times10^{-4}$, $i = 97.793\degree$ on 168.4~kg.
+Phasing: 300\degree\ of spread for 152.5~kg.}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=5in]{cape_canaveral_sso_elements.png}
+    \caption{Cape Canaveral to SSO under Ruggiero feedback.}
+    \label{fig:cape-elements}
+\end{figure}
+
+\subsection{Thrust execution noise}\label{sub:res-noise}
+Vandenberg to \ac{sso}, 24 seeds per level; per-revolution mean elements at
+arrival (mean $\pm$ standard deviation).
+\begin{table}[h]
+    \centering
+    \caption{Arrival dispersion under thrust execution noise.}
+    \label{tab:noise}
+    \begin{tabular}{llcccc}
+        \toprule
+        Noise ($\sigma_T$, $\sigma_\theta$) & Law & $h - 600$ [km] & $e$ & $\Delta i$ [deg] & Prop.\ [kg] \\
+        \midrule
+        none          & open loop & $-5.7$            & $6.0\times10^{-4}$ & $+0.006$ & 27.07 \\
+                      & Ruggiero  & $+5.3$            & $6\times10^{-7}$   & $+0.002$ & 41.35 \\
+        2\%, 1\degree & open loop & $-8.7 \pm 1.0$    & $6.0\times10^{-4}$ & $-0.064$ & 26.85 \\
+                      & Ruggiero  & $+5.32 \pm 0.04$  & $5\times10^{-6}$   & $+0.002$ & 41.13 \\
+        5\%, 3\degree & open loop & $-13.5 \pm 2.8$   & $6.6\times10^{-4}$ & $-0.182$ & 26.52 \\
+                      & Ruggiero  & $+5.32 \pm 0.06$  & $1.3\times10^{-5}$ & $+0.002$ & 40.81 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+\todo{interpretation: docs/low\_thrust\_constellation\_research.md, ``Thrust
+execution noise''. Note the +5.3~km and 14~kg are the deadband, not the noise.}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\linewidth]{thrust_noise_elements.png}
+    \caption{Per-revolution mean elements, one line per seed, same seeds for both laws.}
+    \label{fig:noise-elements}
+\end{figure}
+
+\subsection{Architecture comparison}\label{sub:res-comparison}
+\todo{crossover at 400~kg delivered: infeasible at 20/30/40~d; impulsive wins
+at 60~d (2110 vs 4890~kg); electric from 90~d (1356 vs 2087~kg); 713 vs
+2076~kg at 240~d (2.91$\times$). Electric spends about twice the $\dv$ and
+still wins on mass. Sensitivity to power-chain specific mass.}
+\FloatBarrier
+
+\section{Conclusion}\label{sec:conclusion}
+% report_outline.md section 7. Lead with the structural conclusion.
+
+\todo{Three of the four steering laws are open loop, and the two that fail do
+so for the same reason: an averaged or planned model cannot see what
+thrusting on part of a revolution does to the shape of the orbit. Evidence:
+Edelbaum $e = 0.102$; Case A validates at $e = 0.0561$; Apa reaches
+$e = 0.15$. The noise study adds the controlled experiment.}
+
+\todo{Secondary findings: node change is nearly free if you are patient;
+formulation-dependent results flagged as such.}
+
+\section{Future Directions}\label{sec:future}
+% report_outline.md section 8.
+\begin{itemize}
+    \item \todo{\ac{mee} rewrite: five costates, drag and SRP (Kabir).}
+    \item \todo{Not modelled: third body, SRP, higher-order gravity, collision
+          avoidance, launch dispersion, navigation error.}
+    \item \todo{Ruggiero deadband tested on osculating elements; a RAAN trim
+          at arrival.}
+    \item \todo{Power-chain specific mass is unsourced and the headline depends on it.}
+\end{itemize}
+
+\section*{Contributions}
+\begin{itemize}
+    \item \textbf{Colin Skinner} \todo{propagator, impulsive branch, Edelbaum,
+          Ruggiero and phasing laws, comparison, noise study.}
+    \item \textbf{Kabir Cheema} \todo{averaged \ac{mee} dynamics, costate optimizer,
+          Kluever Case A validation.}
+\end{itemize}
+
+\clearpage
+\printglossary[type=\acronymtype,title=Acronyms]
+\bibliographystyle{apalike}
+\bibliography{bibliography}
+
+\clearpage
+\appendix
+\section{Additional Figures}\label{app:figures}
+% Additional figures referenced from the body.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\linewidth]{thrust_noise_arrival_dispersion.png}
+    \caption{Arrival dispersion under thrust execution noise.}
+    \label{fig:noise-dispersion}
+\end{figure}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=5in]{raan_phasing_raan.png}
+    \caption{RAAN spread under bang-bang phasing.}
+    \label{fig:raan-phasing}
+\end{figure}
+
+\end{document}

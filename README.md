@@ -174,7 +174,7 @@ Then: `python -m scenarios.my_scenario`.
 | Low-thrust RAAN | Separate maneuver (`lowthrust/phasing.py`), not the controller. Closed form 1.4 deg worst, `--ms` 0.12 deg |
 | Low-thrust slot phase | Closed by a second drift stage (`--phase-days`): 162 deg -> **0.28 deg** in 40 d for 0.18 kg |
 | Averaged planning | `avg.py` reproduces Kluever Case A to 2.8% on time, 0.7% on mass ratio |
-| Low-thrust orbit change with noise | Not started |
+| Low-thrust orbit change with noise | Thrust execution noise on Vandenberg SSO (`scenarios/thrust_noise.py`): Ruggiero holds arrival to 0.06 km / 0.0003 deg spread at 5%, 3 deg; open loop spreads 2.8 km and arrives 13.5 km low. Injection and navigation error not started |
 | Comparison | **Done**: `scenarios/branch_comparison.py`. Electric crosses over at ~73 d and is 2.9x lighter at 240 d; below ~40 d it cannot close at any vehicle size |
 
 Next steps are one line each in

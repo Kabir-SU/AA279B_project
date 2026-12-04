@@ -119,6 +119,9 @@ def algorithm_1(
     Delta_V_f : float
         Edelbaum characteristic velocity increment [km/s]. Drag changes the
         estimated duration; it does not add a separate loss to this value.
+        The propellant spent cancelling drag is in the mass profile instead
+        (details["m"]), so m_i - m[-1] exceeds the rocket-equation mass of
+        Delta_V_f. Apa's step 16 omits it; see the comment at that step.
     Delta_t : float
         Transfer duration, including eclipse and drag effects [s].
     Delta_Omega : float
@@ -214,27 +217,39 @@ def algorithm_1(
     for j in range(N - 1):
         w = w_ecl(t[j], a[j], i[j], Omega[j])  # 15
 
-        m[j + 1] = m[j] * np.exp(  # 16
-            -(Delta_V[j + 1] - Delta_V[j]) / (I_sp * G0 / 1000.0)
-        )
+        burn = Delta_V[j + 1] - Delta_V[j]
+        exhaust = I_sp * G0 / 1000.0
+        m[j + 1] = m[j] * np.exp(-burn / exhaust)  # 16
 
-        m_bar = (m[j] + m[j + 1]) / 2  # 17
+        # Steps 16-19 are solved together rather than in Apa's order. Step 16
+        # spends propellant for the net velocity increment only, but the
+        # thruster runs for burn / f_t_j seconds of sunlight at the full
+        # T_max / m_bar, so the propellant actually burned covers the drag it
+        # cancels too: the gross increment is burn * (T_max / m_bar) / f_t_j.
+        # Mass then feeds back into m_bar and the drag term, so iterate; the
+        # correction is of order drag/thrust and settles in a few passes.
+        for _ in range(4):
+            m_bar = (m[j] + m[j + 1]) / 2  # 17
 
-        f_d = (
-            S
-            * rho_0
-            * C_D
-            / 2
-            * 0.5
-            * (  # 18
-                V[j] ** 2 / m[j] * np.exp(-(a[j] - R_e) / H_0)
-                + V[j + 1] ** 2 / m[j + 1] * np.exp(-(a[j + 1] - R_e) / H_0)
+            f_d = (
+                S
+                * rho_0
+                * C_D
+                / 2
+                * 0.5
+                * (  # 18
+                    V[j] ** 2 / m[j] * np.exp(-(a[j] - R_e) / H_0)
+                    + V[j + 1] ** 2 / m[j + 1] * np.exp(-(a[j + 1] - R_e) / H_0)
+                )
             )
-        )
 
-        f_t_j = T_max / m_bar / 1000.0 - f_d * np.cos(  # 19
-            (beta[j] + beta[j + 1]) / 2
-        )
+            f_t_j = T_max / m_bar / 1000.0 - f_d * np.cos(  # 19
+                (beta[j] + beta[j + 1]) / 2
+            )
+            if not f_t_j > 0:
+                break
+            gross = burn * (T_max / m_bar / 1000.0) / f_t_j
+            m[j + 1] = m[j] * np.exp(-gross / exhaust)
 
         # Drag can exceed what the thruster delivers along track, and eclipse
         # can leave no sunlit arc at all. Either way the next step's duration

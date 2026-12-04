@@ -303,9 +303,11 @@ against the real sim (`raan_phasing --ms`).
    repo's low-thrust configuration sits in the regime where electric
    loses.
 
-### 5. Noise — not started
+### 5. Noise — thrust execution error done, the rest not started
 
-16. Add injection dispersion and burn execution error; neither exists anywhere in the repo.
+16. Add injection dispersion and burn execution error. Thrust execution
+    error is in (see "Thrust execution noise" below); injection dispersion
+    is not.
 17. Re-run slot assignment under dispersion: `linear_sum_assignment` is currently untested because even parking spacing makes every pair cost the same.
 
 ### 6. Carried over from the impulsive branch
@@ -314,3 +316,57 @@ against the real sim (`raan_phasing --ms`).
 19. Replace the empirical `axis_offset` with a Brouwer mean-element transform, or define constellation targets in osculating elements at a stated argument of latitude.
 20. Widen the `a_D` search below 300 km altitude or state that the parking altitude is the binding constraint, since the optimum now sits on that bound.
 21. Reconcile Apa's analytic drift drag compensation with the 2.6x larger flown station-keeping, which is the term that should have produced an interior `a_D`.
+
+## Thrust execution noise
+
+`scenarios/thrust_noise.py` flies Vandenberg -> SSO 24 times per noise level
+under each law, with the delivered thrust corrupted by
+`lowthrust.control.with_thrust_noise`: a 1-sigma throttle error and a
+per-axis pointing error, each held for 300 s. Both laws fly the same seeds.
+Vandenberg was chosen because both laws reach SSO with no noise, so any
+difference comes from the noise. Elements are per-revolution means, since
+J2 short-period motion (~10 km in a, ~1e-3 in e) is larger than the errors
+being measured. Figures: `scenarios/plots/thrust_noise/`.
+
+Arrival, mean ± std over 24 seeds (worst in brackets):
+
+| Noise (throttle, pointing) | Law | Mean altitude - 600 km | Mean e | i error [deg] | Propellant [kg] |
+|---|---|---|---|---|---|
+| none | open loop | -5.7 | 6.0e-4 | +0.006 | 27.07 |
+| none | Ruggiero | +5.3 | 6e-7 | +0.002 | 41.35 |
+| 2%, 1° | open loop | -8.7 ± 1.0 (10.5) | 6.0e-4 ± 1.2e-4 (7.8e-4) | -0.064 ± 0.002 | 26.85 |
+| 2%, 1° | Ruggiero | +5.32 ± 0.04 (5.39) | 5e-6 ± 3e-6 (1.5e-5) | +0.002 ± 0.0001 | 41.13 |
+| 5%, 3° | open loop | -13.5 ± 2.8 (18.8) | 6.6e-4 ± 3.2e-4 (1.4e-3) | -0.182 ± 0.005 | 26.52 |
+| 5%, 3° | Ruggiero | +5.32 ± 0.06 (5.47) | 1.3e-5 ± 6e-6 (2.8e-5) | +0.002 ± 0.0003 | 40.81 |
+
+What this shows:
+
+- **Feedback rejects the noise; open loop integrates it.** Ruggiero's
+  arrival spread barely changes with noise: 0.06 km in altitude and
+  0.0003 deg in inclination at the stressed level. Open loop's altitude
+  spread grows to 2.8 km and its worst-case eccentricity more than doubles,
+  to 1.4e-3.
+- **Open loop also gets a bias, not just a spread.** The thruster clips at
+  full throttle, so zero-mean throttle noise lowers the mean thrust delivered,
+  and pointing error moves thrust off the planned direction. Open loop flies
+  a fixed duration and cannot make up the shortfall, so it arrives lower
+  (-8.7 km, then -13.5 km) and burns slightly less propellant. The
+  inclination shortfall is the same effect on the out-of-plane component.
+- **The eccentricity Ruggiero holds is set by the noise.** With no noise it
+  drives mean e to 6e-7. Under noise it holds a 1e-5 floor, rising with the
+  noise level, because each held draw kicks e and the law removes the kick
+  only over the following revolutions.
+- **Ruggiero's +5.3 km altitude bias and 14 kg of extra propellant do not
+  come from the noise.** Both are present with no noise. After arriving at
+  about 9.5 days the law keeps thrusting until the 1.7x horizon at 15.7 days
+  (see the propellant panel in `elements.png`). Its deadband (2 km, 1e-4)
+  is tested against osculating elements, and J2 short-period motion at
+  600 km is larger than that band, so it never coasts. That makes the
+  41 kg vs 27 kg feedback cost quoted for Vandenberg in `_sso.py` mostly
+  holding cost over a horizon that is longer than needed. Testing the
+  deadband on mean elements, or stopping thrust on arrival, would remove
+  both effects; neither change has been made.
+
+Not covered yet: a fixed per-run thrust bias, navigation (state-knowledge)
+error, model mismatch in Cd·A or density, injection dispersion, and the
+longer Cape transfer, where open loop already fails without noise.

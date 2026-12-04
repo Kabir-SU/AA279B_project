@@ -109,3 +109,25 @@ def test_the_gps_scenarios_deliver_far_less_than_their_wet_mass():
 def test_a_real_gps_iif_payload_needs_a_far_larger_vehicle():
     stage = stage_for_payload(1630.0, 4.004, 320.0)
     assert stage.wet / 1000.0 == pytest.approx(8.5, abs=0.3)  # tonnes
+
+
+def test_edelbaum_plan_charges_propellant_for_drag():
+    """Without drag the plan's propellant is the rocket equation on its
+    delta-v; with drag it is more, because the thruster also cancels drag
+    for the whole of the longer burn."""
+    from constants import LEO_RHO_0, LEO_SCALE_HEIGHT, R_EARTH
+    from lowthrust.planner import algorithm_1
+
+    def propellant(rho_0):
+        dv, _, _, plan = algorithm_1(
+            0.0, R_EARTH + 200.0, R_EARTH + 400.0, 0.9, 0.9, 0.0, 500.0,
+            3000.0, 1.0, rho_0, LEO_SCALE_HEIGHT, 2.2, 5e-6, 200,
+            lambda *args: 1.0, return_details=True,
+        )
+        return dv, 500.0 - plan["m"][-1]
+
+    dv, vacuum = propellant(0.0)
+    assert vacuum == pytest.approx(500.0 * -np.expm1(-dv * 1000.0 / (3000.0 * G0)), rel=1e-9)
+    dv_drag, with_drag = propellant(LEO_RHO_0)
+    assert dv_drag == pytest.approx(dv)  # drag is charged in mass, not delta-v
+    assert with_drag > vacuum * 1.005

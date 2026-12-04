@@ -189,3 +189,36 @@ def test_eccentricity_barrier_steers_harder_as_e_grows():
         # Out-of-plane share falls as eccentricity claims the thrust.
         shares.append(abs(direction @ normal))
     assert shares[0] > shares[1] > shares[2]
+
+
+def test_thrust_noise_is_held_and_reproducible():
+    """Constant within a hold interval, so the integrator sees a smooth
+    right-hand side, and the same for the same seed."""
+    from lowthrust.control import with_thrust_noise
+    law = lambda t, state: (0.8, np.array([0.0, 2.0, 0.0]))
+    a = with_thrust_noise(law, 7, hold=300.0)
+    b = with_thrust_noise(law, 7, hold=300.0)
+    first = a(10.0, None)
+    assert a(290.0, None)[0] == first[0]
+    np.testing.assert_array_equal(a(290.0, None)[1], first[1])
+    assert b(10.0, None)[0] == first[0]
+    assert a(310.0, None)[0] != first[0]
+
+
+def test_thrust_noise_tilts_perpendicular_and_passes_coast_through():
+    from lowthrust.control import with_thrust_noise
+    tangent = np.array([0.0, 1.0, 0.0])
+    noisy = with_thrust_noise(lambda t, state: (1.0, tangent), 3,
+                              pointing_sigma=np.deg2rad(1.0))
+    angles = []
+    for t in np.arange(0.0, 3e6, 300.0):
+        _, direction = noisy(t, None)
+        assert direction @ tangent == pytest.approx(1.0)  # tilt is perpendicular
+        angles.append(np.arccos(direction[1] / np.linalg.norm(direction)))
+    # Rayleigh mean for 1 deg per axis is sqrt(pi/2) deg.
+    assert np.rad2deg(np.mean(angles)) == pytest.approx(np.sqrt(np.pi / 2), rel=0.05)
+
+    coasting = with_thrust_noise(lambda t, state: (0.0, tangent), 3)
+    throttle, direction = coasting(0.0, None)
+    assert throttle == 0.0
+    np.testing.assert_array_equal(direction, tangent)

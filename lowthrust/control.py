@@ -279,3 +279,63 @@ def _eccentric_anomaly(e, nu):
         2.0 * np.arctan2(np.sqrt(1.0 - e) * np.sin(0.5 * nu),
                          np.sqrt(1.0 + e) * np.cos(0.5 * nu))
     )
+
+
+# ---------------------------------------------------------------------------
+# Execution noise
+# ---------------------------------------------------------------------------
+
+
+def with_thrust_noise(
+    command,
+    seed,
+    *,
+    magnitude_sigma=0.02,
+    pointing_sigma=np.pi / 180.0,  # 1 degree
+    hold=300.0,
+):
+    """Corrupt the thrust a steering law actually delivers.
+
+    Wraps any `(t, state) -> (throttle, direction)` command. The law still
+    sees the true state and still computes its intended thrust; what the
+    spacecraft receives is that thrust with an execution error on top, so an
+    open-loop law passes the error straight through and a feedback law sees
+    it come back as a state error.
+
+    magnitude_sigma : 1-sigma fractional throttle error. The thruster clips
+        at full throttle, so while a law is commanding 100% the high side is
+        lost and the noise also reads as a small mean thrust deficit.
+    pointing_sigma : 1-sigma per-axis pointing error [rad], applied in the
+        plane perpendicular to the commanded direction, so the total
+        off-pointing angle is Rayleigh distributed.
+    hold : each draw is held for this many seconds. White noise in a
+        right-hand side breaks the adaptive integrator -- it evaluates the
+        same step several times and rejects steps, and would get a different
+        answer each time -- so the error is a zero-order hold keyed on
+        floor(t / hold), deterministic for a given seed. It also matches an
+        attitude loop that settles on a time scale of minutes.
+    """
+    last = {"key": None}
+
+    def draw(t):
+        key = int(t // hold)
+        if key != last["key"]:
+            rng = np.random.default_rng([seed, key])
+            last["key"] = key
+            last["scale"] = 1.0 + magnitude_sigma * rng.standard_normal()
+            last["tilt"] = pointing_sigma * rng.standard_normal(3)
+        return last["scale"], last["tilt"]
+
+    def noisy(t, state):
+        throttle, direction = command(t, state)
+        if throttle <= 0.0:
+            return throttle, direction
+        scale, tilt = draw(t)
+        unit = np.asarray(direction, dtype=float)
+        unit = unit / np.linalg.norm(unit)
+        # Keep only the component perpendicular to the command: the
+        # magnitude error is the throttle's job, not the pointing's.
+        tilt = tilt - (tilt @ unit) * unit
+        return max(throttle * scale, 0.0), unit + tilt
+
+    return noisy
