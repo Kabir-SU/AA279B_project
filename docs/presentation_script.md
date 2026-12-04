@@ -74,7 +74,7 @@ One line each:
 
 ### 7 · The scenario
 Caption: *500 km, 55° circular parking → GPS Walker 24/6/1 (26,560 km, 55°).
-1,200 kg bus, 20 kW, Isp 3,300 s, 0.80 N. J2, drag and cylindrical eclipse.*
+1,200 kg bus, 20 kW, Isp 3,300 s, 0.80 N. J2 and cylindrical eclipse; drag off, to match the MEE base case.*
 
 Say: planes are spread by **waiting in LEO**. J2 turns the node −4.4°/day
 there against −0.04°/day at GPS, so waiting costs time but no propellant.
@@ -284,3 +284,4 @@ everything the vehicle could carry, at any size.
 6. F. F. Badavi, *Acta Astronautica* 83, 18–26, 2013 (radiation dose vs altitude). **← title from Kabir**
 
 Entries 1–4 are verified against the PDFs and the repo's docs. 5 and 6 are Kabir's sources and the repo cites them only by journal and volume.
+put 
