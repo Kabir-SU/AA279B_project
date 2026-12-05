@@ -39,6 +39,7 @@
 \newacronym{slsqp}{SLSQP}{sequential least-squares quadratic programming}
 \newacronym{sso}{SSO}{Sun-synchronous orbit}
 \newacronym{vop}{VOP}{variation of parameters}
+\newacronym{tid}{TID}{Total Ionizing Dose}
 \usepackage{xcolor}
 \usepackage{tikz}
 \usetikzlibrary{positioning, arrows.meta}
@@ -65,7 +66,7 @@
 \author{
     Colin Skinner, Kabir Cheema, \textit{Stanford University}
     \vspace{1mm} \\
-    \{\href{mailto:colin13@stanford.edu}{colin13}, \href{mailto:TODO@stanford.edu}{TODO}\}@stanford.edu % <- removes trailing whitespace
+    \{\href{mailto:colin13@stanford.edu}{colin13}, \href{mailto:TODO@stanford.edu}{kabirc2}\}@stanford.edu % <- removes trailing whitespace
     }
 
 \begin{document}
@@ -327,8 +328,8 @@ transfer apogee by 76~km.
 % Use the same four-part template for each law so the section reads as one
 % argument: what it controls / how it steers / what it cost / when to use it.
 Figure~\ref{fig:coverage} summarizes which orbital elements each law drives
-to a target. No law covers all four, and the two that could, Ruggiero and
-the costate law, leave \ac{raan} to the phasing law by design.
+to a target. Only the costate law covers all four, while Ruggiero leaves
+\ac{raan} to the phasing law by design.
 \begin{figure}[h]
     \centering
     \begin{tikzpicture}[
@@ -354,7 +355,7 @@ the costate law, leave \ac{raan} to the phasing law by design.
         \node[cov2] at (1.00,-1.40) {constrained};
         \node[cov2] at (3.10,-1.40) {constrained};
         \node[cov2] at (5.20,-1.40) {constrained};
-        \node[cov0] at (7.30,-1.40) {free};
+        \node[cov2] at (7.30,-1.40) {contrained};
         \node[anchor=east, font=\small] at (-0.15,-2.10) {Bang-bang phasing};
         \node[cov1] at (1.00,-2.10) {returned};
         \node[cov0] at (3.10,-2.10) {---};
@@ -496,20 +497,20 @@ vector that has shrunk to rounding noise. The thruster coasts in shadow and
 inside the deadband $|\delta a| \le \epsilon_a$, $|\delta e| \le \epsilon_e$,
 $|\delta i| \le \epsilon_i$. The formula does not account for \ac{raan}, however, since the planner would spend extra propellant trying to correct an element that keeps changing throughout the burn (through J2).
 
+% ===== Kabir: begin costate =====
 \subsubsection{Orbit-averaged costate optimization}\label{sub:costate}
-Edelbaum and Ruggiero each control a subset of the elements. To see what a
-transfer looks like when every element of the slot is targeted at once,
-including its phase, we optimize the transfer directly. We follow the
-orbit-averaging approach of~\citet{shannon_orbital_2024}:
-\begin{itemize}
-    \item the fast motion within each revolution is averaged out;
-    \item the thrust direction comes from a primer vector built from costates;
-    \item the optimizer picks those costates at a handful of nodes.
-\end{itemize}
-Below we say what we took from Shannon and where we changed it.
+Edelbaum and Ruggiero each control a subset of the elements, and neither
+knows anything about the slot's phase. To see what a transfer looks like
+when every element of the slot is targeted at once, we optimize it directly,
+following the orbit-averaging approach of~\citet{shannon_orbital_2024}. The
+fast motion within each revolution is averaged out of the dynamics, the
+thrust direction comes from a primer vector built from costates, and the
+optimizer chooses those costates at a handful of nodes along the transfer.
+We follow Shannon's formulation closely and point out where we departed
+from it.
 
-\paragraph{Dynamics.} Shannon writes the dynamics in \ac{mee}~\citep{betts_practical_2010},
-$\vect{l} = [p\ f\ g\ h\ k\ L]^\top$, with
+Shannon writes the dynamics in \ac{mee}~\citep{betts_practical_2010},
+$\vect{l} = [p\ f\ g\ h\ k\ L]^\top$, defined from the classical elements by
 \begin{equation}
 \begin{gathered}
     p = a(1-e^2),\qquad
@@ -521,68 +522,69 @@ $\vect{l} = [p\ f\ g\ h\ k\ L]^\top$, with
 \end{gathered}
     \label{eq:mee}
 \end{equation}
-where $\theta$ is the true anomaly. The perturbing acceleration is
-$\vect{\Delta} = [\Delta_r\ \Delta_\theta\ \Delta_h]^\top$ in the local
-\ac{rtn} frame, and $q = 1 + f\cos L + g\sin L$. Shannon's Eqs.~4--7 then
-give the element rates:
-\begin{align}
-    \dot p &= \frac{2p}{q}\sqrt{\frac{p}{\mu}}\,\Delta_\theta, \label{eq:mee-p}\\
-    \dot f &= \sqrt{\frac{p}{\mu}}\left[\Delta_r\sin L
-             + \frac{(q+1)\cos L + f}{q}\,\Delta_\theta
-             - \frac{g\,(h\sin L - k\cos L)}{q}\,\Delta_h\right], \label{eq:mee-f}\\
-    \dot g &= \sqrt{\frac{p}{\mu}}\left[-\Delta_r\cos L
-             + \frac{(q+1)\sin L + g}{q}\,\Delta_\theta
-             + \frac{f\,(h\sin L - k\cos L)}{q}\,\Delta_h\right], \label{eq:mee-g}\\
-    \dot h &= \sqrt{\frac{p}{\mu}}\,\frac{(1+h^2+k^2)\cos L}{2q}\,\Delta_h, \label{eq:mee-h}\\
-    \dot k &= \sqrt{\frac{p}{\mu}}\,\frac{(1+h^2+k^2)\sin L}{2q}\,\Delta_h, \label{eq:mee-k}\\
-    \dot L &= \sqrt{\mu p}\left(\frac{q}{p}\right)^{2}
-             + \sqrt{\frac{p}{\mu}}\,\frac{h\sin L - k\cos L}{q}\,\Delta_h. \label{eq:mee-L}
-\end{align}
-Shannon collects these as $\dot{\vect l} = \mathbf{A}\vect{\Delta} + \vect{b}$, and
-$\mathbf{A}_{5\times3}$ below means the first five rows of $\mathbf{A}$. The
-acceleration is thrust plus drag, $\vect\Delta = \vect\Delta_T + \vect\Delta_p$,
-with $\vect\Delta_T = (T/m)\,\bar\delta\,\unit{u}$.
+where $\theta$ is the true anomaly. With the perturbing acceleration
+$\vect{\Delta} = [\Delta_r\ \Delta_\theta\ \Delta_h]^\top$ expressed in the
+local \ac{rtn} frame,
+% and $q = 1 + f\cos L + g\sin L$, the element rates
+% (Shannon's Eqs.~4--7) are
+% \begin{align}
+%     \dot p &= \frac{2p}{q}\sqrt{\frac{p}{\mu}}\,\Delta_\theta, \label{eq:mee-p}\\
+%     \dot f &= \sqrt{\frac{p}{\mu}}\left[\Delta_r\sin L
+%              + \frac{(q+1)\cos L + f}{q}\,\Delta_\theta
+%              - \frac{g\,(h\sin L - k\cos L)}{q}\,\Delta_h\right], \label{eq:mee-f}\\
+%     \dot g &= \sqrt{\frac{p}{\mu}}\left[-\Delta_r\cos L
+%              + \frac{(q+1)\sin L + g}{q}\,\Delta_\theta
+%              + \frac{f\,(h\sin L - k\cos L)}{q}\,\Delta_h\right], \label{eq:mee-g}\\
+%     \dot h &= \sqrt{\frac{p}{\mu}}\,\frac{(1+h^2+k^2)\cos L}{2q}\,\Delta_h, \label{eq:mee-h}\\
+%     \dot k &= \sqrt{\frac{p}{\mu}}\,\frac{(1+h^2+k^2)\sin L}{2q}\,\Delta_h, \label{eq:mee-k}\\
+%     \dot L &= \sqrt{\mu p}\left(\frac{q}{p}\right)^{2}
+%              + \sqrt{\frac{p}{\mu}}\,\frac{h\sin L - k\cos L}{q}\,\Delta_h. \label{eq:mee-L}
+% \end{align}
+Shannon collects the MEE dynamics as $\dot{\vect l} = \mathbf{A}\vect{\Delta} + \vect{b}$,
+and in what follows $\mathbf{A}_{5\times3}$ denotes the first five rows of
+$\mathbf{A}$. The perturbing acceleration is the sum of the thrust,
+$\vect\Delta_T = (T/m)\,\bar\delta\,\unit{u}$, and the natural perturbations
+$\vect\Delta_p$, which is just drag in our case.
 
-\paragraph{Averaging.} With averaged state
-$\bar{\vect x} = [\bar p\ \bar f\ \bar g\ \bar h\ \bar k\ \bar m]^\top$,
-Shannon's Eq.~29 averages the slow-element rates over one revolution of $L$.
-Thrust counts only over the sunlit arc $[L_1, L_2]$; natural perturbations
-count over the whole orbit:
+Averaging removes the fast variable $L$ from the problem, leaving us with the averaged
+state $\bar{\vect x} = [\bar p\ \bar f\ \bar g\ \bar h\ \bar k\ \bar m]^\top$.
+Eqn. \eqref{eq:avg} averages the slow-element rates over one revolution,
+counting the thrust only over the sunlit arc $[L_1, L_2]$ and the natural
+perturbations over the whole orbit. The mass rate is averaged the same way over the sunlit arc.
 \begin{equation}
     \dot{\bar{\vect x}}_m = \frac{(1-\bar f^2-\bar g^2)^{3/2}}{2\pi}
     \left(\int_{L_1}^{L_2}\frac{\mathbf{A}_{5\times3}\vect\Delta_T}{(1+\bar f\cos L+\bar g\sin L)^2}\,dL
-    + \int_{0}^{2\pi}\frac{\mathbf{A}_{5\times3}\vect\Delta_p}{(1+\bar f\cos L+\bar g\sin L)^2}\,dL\right).
+    + \int_{0}^{2\pi}\frac{\mathbf{A}_{5\times3}\vect\Delta_p}{(1+\bar f\cos L+\bar g\sin L)^2}\,dL\right)
     \label{eq:avg}
 \end{equation}
-Mass is averaged the same way over $[L_1,L_2]$. Four changes from Shannon:
-\begin{enumerate}
-    \item \textbf{Eclipse.} Shannon smooths the shadow with a logistic
-          function and integrates on a 100-point trapezoid grid. We solve
-          for the exact cylindrical-shadow entry and exit longitudes
-          $L_1, L_2$ on the ellipse and integrate the thrust term with
-          Gauss--Legendre quadrature. A logistic sampled on a fixed grid
-          makes the averaged duty jump each time the shadow edge crosses a
-          grid point. That noise in the dynamics showed up as tens of
-          degrees of phase error on our LEO-to-MEO spirals.
-    \item \textbf{$J_2$.} $J_2$ enters as its secular rates on $\Om$,
-          $\omega$ and the mean motion, added to Eq.~\eqref{eq:avg}, rather
-          than averaged in the integrand. Drag
-          (exponential atmosphere, co-rotating) goes in the full-orbit
-          integral.
-    \item \textbf{Fast variable.} Shannon appends the mean anomaly $M$ to
-          $\bar{\vect x}$ (his Eqs.~31--33) so the solution knows where the
-          spacecraft is along the orbit. His rate for $M$ has a $1/e$ in it,
-          and every GPS target is circular. We carry the mean longitude
-          $\ell = M + \omega + \Om$ instead, whose rate (the mean motion $n$
-          plus perturbation terms from the same Gauss equations) stays finite
-          at $e=0$. The slot's phase is then a terminal condition on $\ell$.
-    \item \textbf{Dose.} Two dose states are appended
-          (Section~\ref{sub:radiation}).
-\end{enumerate}
 
-\paragraph{Steering and coasting.} Shannon takes the thrust direction from
-Lawden's primer vector (his Eq.~30), and coasts where the primer is least
-effective, using Petropoulos' relative-effectivity idea (his Eqs.~34, 36--38):
+Despite being largely inspired by Shannon's formulation, we still made three changes to this part of the formulation, starting with
+eclipsing. Shannon smooths the shadow boundary with a logistic function and
+evaluates the integrals on a 100-point trapezoid grid. Sampled on a fixed
+grid, that logistic makes the averaged thrust duty jump whenever a shadow
+edge crosses a grid point, and on our LEO-to-MEO spirals this showed up as
+tens of degrees of phase error. We instead solve for the exact entry and
+exit longitudes $L_1$ and $L_2$ of the cylindrical shadow on the ellipse,
+and integrate the thrust term with Gauss--Legendre quadrature over the
+sunlit arc. The second is the fast variable. Shannon appends the mean anomaly
+$M$ to $\bar{\vect x}$ so that the solution keeps track of
+where the spacecraft is along its orbit, but his rate for $M$ contains a
+factor of $1/e$, and every GPS target is circular. We instead carry the mean
+longitude $\ell = M + \omega + \Om$ instead. Its rate, the mean motion plus
+perturbation terms from the same Gauss equations, stays finite at $e = 0$,
+and the slot's phase becomes a terminal condition on $\ell$. The last is alteration is
+radiation, where the two dose states of Section~\ref{sub:radiation} are appended
+to $\bar{\vect x}$ and averaged in the same way, for example
+\begin{equation}
+    \dot D_\text{TID} = \frac{(1-\bar f^2-\bar g^2)^{3/2}}{2\pi}
+        \int_0^{2\pi}\frac{\dot D_\text{Badavi}\big(r(L)-\RE\big)}{(1+\bar f\cos L+\bar g\sin L)^2}\,dL ,
+    \label{eq:tid}
+\end{equation}
+with the displacement damage dose rate tabulated against both altitude and
+latitude.
+
+For steering, Shannon takes the thrust direction from Lawden's primer vector and lets the spacecraft coast where the primer is least
+effective, using a relative-effectivity cut-off:
 \begin{gather}
     \unit{u} = \frac{\mathbf{A}^\top_{5\times3}\vect\lambda}{\|\mathbf{A}^\top_{5\times3}\vect\lambda\|},
     \qquad
@@ -590,78 +592,108 @@ effective, using Petropoulos' relative-effectivity idea (his Eqs.~34, 36--38):
     \label{eq:primer}\\
     \eta_\text{cut} = \bar\eta_\text{cut}\,(\eta_\text{max}-\eta_\text{min}) + \eta_\text{min},
     \qquad
-    \bar\delta = \frac{1}{1+e^{-k(\eta-\eta_\text{cut})}},
+    \bar\delta = \frac{1}{1+e^{-k(\eta-\eta_\text{cut})}}.
     \label{eq:effectivity}
 \end{gather}
-where $\vect\lambda = [\lambda_p\ \lambda_f\ \lambda_g\ \lambda_h\ \lambda_k]^\top$
-and $\bar\delta$ is a smooth throttle between 0 and 1. While on, the thruster
-runs at the full $T$ (0.80~N at 20~kW, $\Isp = 3300$~s). There are two small
-changes:
-\begin{itemize}
-    \item we divide the exponent by $(\eta_\text{max}-\eta_\text{min})$, so the
-          sharpness of the switch does not depend on the scale of $\vect\lambda$;
-    \item we take $\eta_\text{min}$ and $\eta_\text{max}$ over the sunlit arc
-          only, since the thruster cannot fire in shadow anyway.
-\end{itemize}
+Here $\vect\lambda = [\lambda_p\ \lambda_f\ \lambda_g\ \lambda_h\ \lambda_k]^\top$
+are the costates and $\bar\delta$ acts as a smooth throttle between zero and
+one, meaning whenever it is on, the thruster delivers its full $T$. Our main change here is that $\eta_\text{min}$
+and $\eta_\text{max}$ are taken over the sunlit arc only, since we impose the contraint that the thruster
+cannot fire in shadow anyway.
 
-\paragraph{Controls and the optimization problem.}
-\begin{itemize}
-    \item \textbf{Controls.} The optimizer controls both the thrust direction
-          and the throttle. Direction comes through the five costates
-          $\vect\lambda_i$, and throttle through the relative cut-off
-          $\bar\eta_{\text{cut},i}$. Both are specified at six nodes and
-          linearly interpolated in normalized arc time.
-    \item \textbf{Timing.} There are two timing variables: the wait $w$ in
-          the 500~km, 55\degree\ parking orbit before thrust starts, and the
-          thrust-arc duration $\Delta t$. After the arc the satellite coasts
-          on station until the common deadline $T_\text{ops}$.
-    \item \textbf{RAAN through the wait.} While parked, the low orbit
-          regresses faster than the GPS shell, so a later departure lands in
-          a different plane at no propellant cost. This is the differential-$J_2$
-          mechanism of Section~\ref{sub:phasing}, chosen by the optimizer
-          instead of planned by hand.
-\end{itemize}
-For the satellite going to slot $k$ of plane $j$, we solve
+The optimizer therefore controls both where the thrust points and when it is
+on. The five costates and the relative cut-off are specified at six nodes
+along the thrust arc and linearly interpolated between them. We construct two timing
+variables to complete the control: the wait $w$ in the 500~km parking orbit
+before thrusting begins, and the duration $\Delta t$ of the thrust arc,
+after which the satellite coasts on station until the common deadline
+$T_\text{ops}$. While parked,
+the low orbit regresses faster than the GPS shell, so a later departure
+can tranfer the satellite to a different plane and RAAN at no propellant cost, which determines $w$. This is the
+same differential-$J_2$ mechanism as the phasing law of
+Section~\ref{sub:phasing}, except that the optimizer chooses the wait rather
+than having it planned in closed form. For the satellite going to slot $k$
+of plane $j$, the problem is
 \begin{equation}
 \begin{aligned}
     \min_{w,\ \Delta t,\ \{\vect\lambda_i,\ \bar\eta_{\text{cut},i}\}_{i=0}^{5}}\quad
         & J \in \Big\{\, m_0-\bar m(T_\text{ops}),\ \ D_\text{TID}(T_\text{ops}),\ \ D_d(T_\text{ops}) \,\Big\}\\
     \text{subject to}\quad
-        & \text{averaged dynamics, Eq.~\eqref{eq:avg}, from the parking orbit at } t=0,\\
+        & \text{Eq.~\eqref{eq:avg}, from the parking orbit at } t=0,\\
         & \bar p = p^\star,\ \ \bar f = \bar g = 0,\ \ (\bar h,\bar k) = (h^\star_j, k^\star_j),\ \ \bar\ell = \ell^\star_{jk}
           \quad\text{at } T_\text{ops},\\
         & w + \Delta t \le T_\text{ops},\qquad r_p(t) \ge \RE + 200~\text{km}\ \text{on the arc}.
 \end{aligned}
 \label{eq:nlp}
 \end{equation}
-Each of the three objectives (propellant, ionizing dose, displacement damage
-dose) is a separate problem. The dose problems are solved by continuation:
-minimize propellant subject to $D \le \varepsilon$, then tighten $\varepsilon$
-until the problem becomes infeasible. The last feasible solution is the
-minimum-dose trajectory, and also the cheapest one at that dose.
+We solve three separate problems for each satellite, minimizing propellant,
+ionizing dose and displacement damage dose. The two dose problems are solved
+by continuation, where we minimize propellant subject to $D \le \varepsilon$ and
+tighten $\varepsilon$ until the problem becomes infeasible. The last feasible
+solution is the minimum-dose trajectory, and also the cheapest trajectory
+that achieves that dose.
 
-\paragraph{Transcription.} Shannon transcribes the problem with hp-adaptive
-Legendre--Gauss--Radau collocation and solves it with SNOPT. We use
-\begin{itemize}
-    \item single shooting with fixed-step RK4 on the averaged dynamics, and
-    \item \ac{slsqp} with exact gradients from automatic differentiation
-          (JAX, reverse mode).
-\end{itemize}
-Each satellite has only 36 decision variables and the averaged dynamics are
-smooth, so shooting is small and robust. We also had no SNOPT license. The
-law targets all five slow elements and the phase. RAAN is reached almost
-entirely through the wait, not through out-of-plane steering.
-% Kabir.
-\todo{Hamiltonian minimization; costates at nodes found by \ac{slsqp}. State
-what it leaves free (RAAN, argument of perigee).}
+Our transcription differs from Shannon's. He uses hp-adaptive
+Legendre--Gauss--Radau collocation and solves the resulting problem with
+SNOPT. We use single shooting with fixed-step RK4 on the averaged dynamics
+and solve with \ac{slsqp}, taking exact gradients from automatic
+differentiation in JAX. With only 36 decision variables per satellite and
+smooth averaged dynamics, shooting is small and robust, and we did not have
+access to SNOPT. Unlike the other three laws, this one targets all five slow
+elements and the phase, with \ac{raan} reached almost entirely through the
+wait rather than through out-of-plane steering.
 
 \subsubsection{Closed-loop tracking of the optimized plan}\label{sub:lqr}
-The costate solution is a plan in the averaged model; flown open loop, it
-drifts (Section~\ref{sub:res-steering}). We close the loop with an LQR
-controller that tracks the planned averaged trajectory, with a terminal
-weighting on the slot error.
-\todo{Kabir: state and control, linearization about the plan, $Q$, $R$ and
-terminal scaling, the feedback law, and where it is applied.}
+The optimizer's output is an open-loop plan with a costate and cut-off time history
+and a departure time. When flown with the control law as is in the full \ac{eci} propagation of
+Eq.~\eqref{eq:eom}, the satellite accumulates every small difference between the averaged
+and the real dynamics. The mean-to-osculating start state is not exact,
+averaging drops the short-period coupling between thrust, $J_2$ and eclipse,
+and the osculating orbit jumps when the engine stops partway through a
+revolution. Each effect is small, but an error in semimajor axis changes the
+mean motion causing the phase error to grow. Over a transfer lasting
+months, a kilometer of semimajor-axis error becomes tens of degrees along
+track.
+
+Rather than re-solving the problem in flight, we wrap the plan in a
+time-varying LQR on the mean elements $\vect y = (p, f, g, h, k, \ell)$. The
+flight is divided into guidance segments at least one orbit long. On each
+segment the averaged dynamics are linearized about the reference, using
+exact Jacobians through the same RK4 steps the optimizer used, which gives
+$\delta\vect y_{k+1} \approx \mathbf{\Phi}_k\,\delta\vect y_k + \mathbf{\Gamma}_k\,\vect u_k$.
+The gains follow from the standard backward Riccati recursion for
+\begin{equation}
+    \mathcal{J} = \delta\vect y_N^\top\mathbf{Q}_f\,\delta\vect y_N
+        + \sum_{k=0}^{N-1}\left(\delta\vect y_k^\top\mathbf{Q}\,\delta\vect y_k
+        + \vect u_k^\top\mathbf{R}\,\vect u_k\right),
+    \qquad
+    \vect u_k = -\mathbf{K}_k\,\delta\vect y_k ,
+    \label{eq:lqr}
+\end{equation}
+whose terminal term sits at $T_\text{ops}$, so the controller steers toward
+the slot rather than simply driving today's error to zero.
+
+A textbook LQR did not work on this problem without a few modifications. The
+first concerns what the feedback is allowed to change. The control is a
+small offset on the costates,
+$\vect\lambda_\text{ref} + \|\vect\lambda_\text{ref}\|\,\delta\vect\lambda$,
+which rotates the thrust, together with a shift of the cut-off
+$\bar\eta_\text{cut}$. The offset is scaled by $\|\vect\lambda_\text{ref}\|$
+because the primer direction does not depend on the overall scale of
+$\vect\lambda$, and some reference solutions have nearly zero costates early
+in the arc. The cut-off shift is needed because on a full-thrust arc,
+rotating the thrust can only slow the climb, so altering the coast timing is
+the main knob we can tune to continue tracking the correct phase. The throttle shape itself stays at the
+reference to limit the impact of LQR on the solution.
+
+Our second modification
+makes the controller compare the average of the
+osculating \ac{eci} elements over the last full orbit with the reference,
+and keeps the phase error continuous rather than wrapping it to
+$\pm180\degree$. Third, we realized that a few segments had gains far larger than the rest.
+When we left these uncapped, the gains amplified the estimator noise enough to cause the flights to go unstable, so we decided to cap the gains relative to the solution's typical gain. Finally, on the last segment, the engine-cutoff time
+is solved for through root finding, so that the coast that
+follows reaches the slot's phase at $T_\text{ops}$. With the laid out implementation, the LQR algorithm is able to successfully track the desired optimized time history.
 
 \subsubsection{Bang-bang phasing}\label{sub:phasing}
 This law works with purely along-track thrust, and it is still low-thrust electric propulsion (0.80~N at
@@ -836,32 +868,141 @@ reaches the right shape ($e \approx 3\times10^{-4}$, $i = 55.000\degree$) for
 The planes miss by up to 31\degree. The first-order wait assumes every
 satellite flies the same transfer, but departing later changes the eclipse
 geometry, hence the transfer and its J2 drift; the optimizer re-solves each
-wait and does not have this problem.
-
-\paragraph{Flying the optimized plan.} Replayed open loop in the \ac{eci}
-propagator, 11 of 12 optimized trajectories land within 1.3\% in semimajor
-axis (3.7\% for one) and 2.1\degree\ in \ac{raan}, needing 19--215~m/s of
-trim. One minimum-dose case, which loiters near 7000~km at partial throttle
-for about 100~days, misses by 28\degree\ in \ac{raan}: a small error in mean
-semimajor axis there accumulates through the J2 rate. The closed-loop
-tracker of Section~\ref{sub:lqr} addresses this.
-\todo{Kabir: LQR tracking results (sub-degree, sub-km arrival).}
+wait and does not have this problem. The optimized plan itself is flown in
+Section~\ref{sub:res-tracking}.
 
 The same pattern holds on a plane-changing transfer from Cape Canaveral to
 \ac{sso} (Appendix~\ref{app:figures}, Fig.~\ref{fig:cape-elements}).
 
+% ===== Kabir: begin results =====
+\subsection{Flying the optimized plan}\label{sub:res-tracking}
+We flew the optimized solutions in the full \ac{eci} propagation with $J_2$,
+drag and the cylindrical shadow, using the open loop and the tracking
+controller of Section~\ref{sub:lqr}. Tables~\ref{tab:open} and~\ref{tab:closed} give the mean
+absolute errors at $T_\text{ops}$, together with the trim, a rough impulsive
+estimate of the clean-up still needed.
+
+\begin{table}[h]
+    \centering
+    \caption{Mean absolute errors of the Open Loop optimized plan at $T_\text{ops}$.}
+    \label{tab:open}
+    \small
+    \begin{tabular}{lccccccc}
+        \toprule
+        Objective & $n$ & $|\delta a|$ [km] & $|\delta i|$ [deg] & $|\delta\Om|$ [deg] & $|\delta\ell|$ [deg] & $|\delta e|$ [$10^{-3}$] & Trim [m/s] \\
+        \midrule
+        Min-fuel & 24 & 71.7 & 0.021 & 0.065 & 83.0  & 1.55 & 27.2 \\
+        Min-TID  & 6  & 82.1 & 0.042 & 0.125 & 135.3 & 2.36 & 42.7 \\
+        Min-DDD  & 6  & 86.1 & 0.083 & 0.189 & 116.3 & 1.55 & 42.6 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{table}[h]
+    \centering
+    \caption{Mean absolute errors of the Closed Loop optimized plan at $T_\text{ops}$.}
+    \label{tab:closed}
+    \small
+    \begin{tabular}{lccccccc}
+        \toprule
+        Objective & $n$ & $|\delta a|$ [km] & $|\delta i|$ [deg] & $|\delta\Om|$ [deg] & $|\delta\ell|$ [deg] & $|\delta e|$ [$10^{-3}$] & Trim [m/s] \\
+        \midrule
+        Min-fuel & 24 & 1.05 & 0.005 & 0.007 & 0.06 & 1.64 & 3.9 \\
+        Min-TID  & 6  & 3.95 & 0.013 & 0.013 & 0.48 & 1.93 & 5.4 \\
+        Min-DDD  & 6  & 4.21 & 0.016 & 0.024 & 0.09 & 1.05 & 4.3 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+Open loop generally reaches the right orbit but phased incorrectly. The plane
+errors stay below a fifth of a degree, but the semimajor axis is off by tens
+of kilometres and the phase by 80--135\degree\ on average, causing the trim values from 27--43~m/s. Figure~\ref{fig:tracking} shows how the slow drift in $a$ causes the phase error to
+simply accumulate over the months of the transfer.
+
+With the tracking controller, errors are corrected while they are still a
+fraction of a kilometer, allowing each satellite to arrive within a few kilometers
+of the desired semimajor axis, a few hundredths of a degree of the desired plane, and tenths of a
+degree of the desired phase. Propellant and dose do not change, matching the plan to
+within 0.15~kg and 0.1\% dosage. It also appears that most of the remaining 4--5~m/s of trim is related to circularization, as the final partial revolution of thrust leaves about $2\times10^{-3}$ of eccentricity in both open loop and closed loop.
+
+\begin{figure}[h]
+    \centering
+    \begin{subfigure}{0.49\linewidth}
+        \includegraphics[width=\linewidth]{mee_tracking_fuel_open.png}
+        \caption{Open loop}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.49\linewidth}
+        \includegraphics[width=\linewidth]{mee_tracking_fuel_closed.png}
+        \caption{Closed Loop LQR}
+    \end{subfigure}
+    \caption{Mean-element error of the minimum-fuel solutions}
+    \label{fig:tracking}
+\end{figure}
+
 \subsection{Radiation}\label{sub:res-radiation}
-% Kabir: check. Source: mee/RESULTS.md.
-The \ac{mee} fuel--dose front has a sharp knee: cutting ionizing dose by
-11\% costs 0.6~kg of propellant per satellite (0.5\%), while the minimum-dose
-end, 25\% below minimum fuel, costs 60\% more propellant. Minimum-dose
-trajectories cross the inner belt at full thrust late in the window,
-over-raise apogee above GPS and raise inclination while low to slow the
-nodal regression. The transfer costs the solar arrays about 13\% of their
-power, roughly 8 of their 12 design years, and minimizing ionizing dose does
-not help them: it leaves array power unchanged (0.870 against 0.871),
-because the cell damage comes from softer protons than the dose behind thick
-shielding measures.
+We solved the three problems of Section~\ref{sub:costate} for all 24 slots,
+with drag on and $T_\text{ops} = 174$~days, and all 72 problems converged.
+Table~\ref{tab:mee-means} gives the constellation averages, Fig.~\ref{fig:elements} shows the semimajor axis and
+eccentricity of every satellite under each objective, and
+Fig.~\ref{fig:traj3d} draws one representative transfer per objective, all
+for the same slot.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=\linewidth]{mee_elements_by_objective.png}
+    \caption{Semimajor axis (top) and eccentricity (bottom) of all 24
+        satellites per objective}
+    \label{fig:elements}
+\end{figure}
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=\linewidth]{mee_trajectories_3d.png}
+    \caption{Example transfer optimal solution per objective}
+    \label{fig:traj3d}
+\end{figure}
+
+\begin{table}[h]
+    \centering
+    \caption{Mean values and ranges for optimized transfer over all satellites}
+    \label{tab:mee-means}
+    \begin{tabular}{lcccc}
+        \toprule
+        Objective & Propellant [kg] & \acs{tid} [rad] & $D_d$ [MeV/g] & $P/P_0$ \\
+        \midrule
+        Min-fuel & 130.0 (128.8--130.8) & 1093 (917--1213)  & $4.25\times10^{9}$ & 0.869 \\
+        Min-TID  & 237.0 (181.6--305.9) & 787 (752--842)    & $4.63\times10^{9}$ & 0.864 \\
+        Min-DDD  & 260.1 (207.0--289.0) & 1169 (1038--1428) & $2.53\times10^{9}$ & 0.902 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+The three objectives lead to visibly different transfers. Minimum fuel raises
+the eccentricity to 0.15--0.27 partway through to take advantage of thrusting near perigee, and circularizes on arrival. Minimum \acs{tid} stays
+nearly circular and parks at a semimajor axis of about 19\,000--20\,000~km
+before the final raise. This temporary parking exists sufficiently outside the highest dosage area for TID, the inner Van-Allen belts, showing how the optimized the trajectory to avoid time within the worse radiation environment for internal electrical components. The minimum displacement damage increases the eccentricity
+the most dramatically up to 0.35--0.45. This is to sweep quickly through the altitudes that
+damage the solar cells, including the inner and outer Van-Allen belts. Consequently, the minimum displacement damage profiles tend to use more propellant on average that the profiles for our other objective functions.
+
+Interestingly, the two radiation objectives do not agree as one might expect. Minimizing ionizing dose leaves
+the arrays just as degraded as minimizing fuel with effective power production of 86.4\% versus
+86.9\%. This happens as the trajectory lingers where the number of higher-energy protons affecting TID is
+low but the lower-energy protons that damage solar cells are still largely present.
+Minimizing displacement damage instead buys back about 3\% of end-of-life
+array power, at twice the propellant and with 7\% more ionizing dose than
+minimum fuel. This proxy to minimizing solar cell damage still costs the arrays about 10\% of their power, while the minimum-fuel transfer costs them about 13\% of their power. This is comparable to losing five and
+eight years of operation at GPS altitude respectively. No transfer profile presented
+protects both the electronics and the arrays, so one must make an engineering tradeoff for this trajectory design or use Pareto fronts to conduct a combined optimization.
+
+The propellant also depends on which satellite is flying. Minimum fuel is
+nearly uniform with 128.8--130.8~kg consumed for every satellite. This is achieved by waiting in the parking orbit to leverage \ac{raan} precession for phasing, as can be seen by the
+wait times spanning from zero to 66 days.
+In contrast, the dose objectives are not uniform. Minimum \acs{tid} costs about 182~kg for
+the third plane but about 305~kg for the first, and minimum displacement
+damage ranges from about 210 to 289~kg across planes. Looking at one plane for deeper analysis, we found that one minimum-\acs{tid} satellite costs 220~kg while three other in the same plane cost 273--285~kg, causing us to believe this may be a local-optima rather than an intuitive result. Summing over the constellation propellant consumptions, the totals are 3.1~t of propellant for minimum fuel against 5.7~t and 6.2~t for the dose
+objectives. We believe that this spread suggests there is still optimization left to do related to which spacecraft goes to which plane and the parking orbit's \ac{raan} and launch epoch. Future work would likely including adding decision variables to optimize over rather than constraining the raise to simply two phases.
+% ===== Kabir: end results =====
 
 \subsection{Thrust execution noise}\label{sub:res-noise}
 Vandenberg to \ac{sso}, 24 seeds per level; per-revolution mean elements at
@@ -962,30 +1103,49 @@ $e = 0.15$. The noise study adds the controlled experiment.}
 formulation-dependent results flagged as such.}
 
 \section{Future Directions}\label{sec:future}
-\begin{itemize}
-    \item \textbf{Feedback that tracks the plan's timing}, so the flown
-          transfer reaches the right plane as well as the right shape.
-    \item \textbf{A plane-change case} (Cape Canaveral, 28.5\degree): the
-          coplanar scenario flatters low thrust.
-    \item \textbf{Power degradation inside the dynamics}, not evaluated
-          afterwards.
-    \item \textbf{Insertion calibration from the actual departure state}, which
-          would remove the 148~km impulsive miss when the planes coincide.
-    \item \textbf{More perturbations and noise}: solar radiation pressure,
-          third body, higher-order gravity, navigation error.
-    \item \textbf{A sourced power-chain specific mass}; every electric number
-          scales with it.
-\end{itemize}
+The models are the first place to extend this work. Every result here uses
+$J_2$, an exponential atmosphere and a cylindrical shadow, so solar radiation
+pressure, third-body gravity, higher-order harmonics and navigation error
+remain to be added, and both the LQR tracker and the Ruggiero law should be
+flown against the thrust-noise model of Section~\ref{sub:res-noise} rather
+than with perfect knowledge of the state. Solar-array degradation is
+currently evaluated after the fact, and is not fed back into the physics. Feeding $P/P_0$ back into the available
+thrust would let the displacement damage objective pay for itself in the
+dynamics, where a degraded array slows the rest of the transfer. The
+electric branch also rests on one unsourced number, the power-chain specific
+mass, and every electric-versus-chemical crossover scales with it. Finally,
+the coplanar 55\degree\ scenario flatters low thrust, and a plane-changing
+case such as a 28.5\degree\ launch from Cape Canaveral would test both
+branches where the impulsive plane change is expensive.
+
+The second direction is guidance and optimization at the constellation
+level. The optimizer solves one satellite at a time, yet the
+radiation-optimal propellant varies by more than 100~kg between planes and
+by up to 66~kg within one, which suggests that slot assignment, the parking
+orbit's \ac{raan} and the launch epoch are worth optimizing as outer
+variables, with a multi-start on the harder slots to separate genuine
+trade-offs from local optima. On the guidance side, the LQR closes the slot
+to about a kilometre and a tenth of a degree, and most of what remains is
+the eccentricity left by the final partial revolution of thrust. Targeting
+$e$ in the cutoff step alongside the phase would remove most of the residual
+trim. The same tracking idea could give the Ruggiero law the plane timing it
+lacks, and on the impulsive side, calibrating the insertion from the actual
+departure state would remove the 148~km miss that appears when the parking
+and target planes coincide.
+\newpage
 \section*{Contributions}
 \begin{itemize}
     \item \textbf{Colin Skinner} \todo{propagator, impulsive branch, Edelbaum,
           Ruggiero and phasing laws, comparison}
-    \item \textbf{Kabir Cheema} \todo{averaged \ac{mee} dynamics, costate optimizer,
-          Kluever Case A validation, comparison}
+    \item \textbf{Kabir Cheema}: orbit-averaged \ac{mee} dynamics and costate
+          optimizer, radiation objectives, closed-loop LQR tracking in
+          \ac{eci}, Kluever Case A validation, and the comparison.
 \end{itemize}
+
 
 \clearpage
 \printglossary[type=\acronymtype,title=Acronyms]
+\newpage
 \bibliographystyle{apalike}
 \bibliography{bibliography}
 
