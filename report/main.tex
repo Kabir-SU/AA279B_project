@@ -355,7 +355,7 @@ to a target. Only the costate law covers all four, while Ruggiero leaves
         \node[cov2] at (1.00,-1.40) {constrained};
         \node[cov2] at (3.10,-1.40) {constrained};
         \node[cov2] at (5.20,-1.40) {constrained};
-        \node[cov2] at (7.30,-1.40) {contrained};
+        \node[cov2] at (7.30,-1.40) {constrained};
         \node[anchor=east, font=\small] at (-0.15,-2.10) {Bang-bang phasing};
         \node[cov1] at (1.00,-2.10) {returned};
         \node[cov0] at (3.10,-2.10) {---};
@@ -570,9 +570,9 @@ sunlit arc. The second is the fast variable. Shannon appends the mean anomaly
 $M$ to $\bar{\vect x}$ so that the solution keeps track of
 where the spacecraft is along its orbit, but his rate for $M$ contains a
 factor of $1/e$, and every GPS target is circular. We instead carry the mean
-longitude $\ell = M + \omega + \Om$ instead. Its rate, the mean motion plus
+longitude $\ell = M + \omega + \Om$. Its rate, the mean motion plus
 perturbation terms from the same Gauss equations, stays finite at $e = 0$,
-and the slot's phase becomes a terminal condition on $\ell$. The last is alteration is
+and the slot's phase becomes a terminal condition on $\ell$. The last alteration is
 radiation, where the two dose states of Section~\ref{sub:radiation} are appended
 to $\bar{\vect x}$ and averaged in the same way, for example
 \begin{equation}
@@ -598,7 +598,7 @@ effective, using a relative-effectivity cut-off:
 Here $\vect\lambda = [\lambda_p\ \lambda_f\ \lambda_g\ \lambda_h\ \lambda_k]^\top$
 are the costates and $\bar\delta$ acts as a smooth throttle between zero and
 one, meaning whenever it is on, the thruster delivers its full $T$. Our main change here is that $\eta_\text{min}$
-and $\eta_\text{max}$ are taken over the sunlit arc only, since we impose the contraint that the thruster
+and $\eta_\text{max}$ are taken over the sunlit arc only, since we impose the constraint that the thruster
 cannot fire in shadow anyway.
 
 The optimizer therefore controls both where the thrust points and when it is
@@ -609,7 +609,7 @@ before thrusting begins, and the duration $\Delta t$ of the thrust arc,
 after which the satellite coasts on station until the common deadline
 $T_\text{ops}$. While parked,
 the low orbit regresses faster than the GPS shell, so a later departure
-can tranfer the satellite to a different plane and RAAN at no propellant cost, which determines $w$. This is the
+can transfer the satellite to a different plane and RAAN at no propellant cost, which determines $w$. This is the
 same differential-$J_2$ mechanism as the phasing law of
 Section~\ref{sub:phasing}, except that the optimizer chooses the wait rather
 than having it planned in closed form. For the satellite going to slot $k$
@@ -724,7 +724,7 @@ closed form, so there exists exactly one solution for a given $\Delta a$, accoun
 total, with errors of $+0.25\degree$ to $+1.37\degree$ in the full \ac{eci}
 propagation.
 
-\paragraph{Why RAAN is excluded from the feedback and costate laws.}
+\paragraph{Why RAAN is excluded from the feedback law.}
 Normal thrust changes inclination at a rate proportional to $\cos\theta$ and
 \ac{raan} at a rate proportional to $\sin\theta$, so the two are coupled if one is moved. Since we aim to match the same \ac{raan} rate, that means matching the inclination, so that is the parameter we are choosing to match. Then, \ac{raan} is relatively easy to correct with launch timing or with the phasing law above.
 
@@ -981,9 +981,9 @@ for the same slot.
 The three objectives lead to visibly different transfers. Minimum fuel raises
 the eccentricity to 0.15--0.27 partway through to take advantage of thrusting near perigee, and circularizes on arrival. Minimum \acs{tid} stays
 nearly circular and parks at a semimajor axis of about 19\,000--20\,000~km
-before the final raise. This temporary parking exists sufficiently outside the highest dosage area for TID, the inner Van-Allen belts, showing how the optimized the trajectory to avoid time within the worse radiation environment for internal electrical components. The minimum displacement damage increases the eccentricity
+before the final raise. This temporary parking exists sufficiently outside the highest dosage area for TID, the inner Van-Allen belts, showing how the optimizer shapes the trajectory to avoid time within the worse radiation environment for internal electrical components. The minimum displacement damage increases the eccentricity
 the most dramatically up to 0.35--0.45. This is to sweep quickly through the altitudes that
-damage the solar cells, including the inner and outer Van-Allen belts. Consequently, the minimum displacement damage profiles tend to use more propellant on average that the profiles for our other objective functions.
+damage the solar cells, including the inner and outer Van-Allen belts. Consequently, the minimum displacement damage profiles tend to use more propellant on average than the profiles for our other objective functions.
 
 Interestingly, the two radiation objectives do not agree as one might expect. Minimizing ionizing dose leaves
 the arrays just as degraded as minimizing fuel with effective power production of 86.4\% versus
@@ -1001,7 +1001,7 @@ wait times spanning from zero to 66 days.
 In contrast, the dose objectives are not uniform. Minimum \acs{tid} costs about 182~kg for
 the third plane but about 305~kg for the first, and minimum displacement
 damage ranges from about 210 to 289~kg across planes. Looking at one plane for deeper analysis, we found that one minimum-\acs{tid} satellite costs 220~kg while three other in the same plane cost 273--285~kg, causing us to believe this may be a local-optima rather than an intuitive result. Summing over the constellation propellant consumptions, the totals are 3.1~t of propellant for minimum fuel against 5.7~t and 6.2~t for the dose
-objectives. We believe that this spread suggests there is still optimization left to do related to which spacecraft goes to which plane and the parking orbit's \ac{raan} and launch epoch. Future work would likely including adding decision variables to optimize over rather than constraining the raise to simply two phases.
+objectives. We believe that this spread suggests there is still optimization left to do related to which spacecraft goes to which plane and the parking orbit's \ac{raan} and launch epoch. Future work would likely include adding decision variables to optimize over rather than constraining the raise to simply two phases.
 % ===== Kabir: end results =====
 
 \subsection{Thrust execution noise}\label{sub:res-noise}
@@ -1035,11 +1035,6 @@ execution noise''. Note the +5.3~km and 14~kg are the deadband, not the noise.}
 \end{figure}
 
 \subsection{Architecture comparison}\label{sub:res-comparison}
-\todo{crossover at 400~kg delivered: infeasible at 20/30/40~d; impulsive wins
-at 60~d (2110 vs 4890~kg); electric from 90~d (1356 vs 2087~kg); 713 vs
-2076~kg at 240~d (2.91$\times$). Electric spends about twice the $\dv$ and
-still wins on mass. Sensitivity to power-chain specific mass.}
-
 Figure~\ref{fig:crossover} compares one satellite at equal delivered
 payload (653~kg, what the scenario's bus delivers), ignoring \ac{raan}. Below
 26.5~days no electric vehicle of any size closes: the power system needed to
@@ -1074,33 +1069,30 @@ the single-satellite thresholds are the best case for electric.
 \begin{enumerate}
     \item \textbf{Planning.} Edelbaum's closed form lands within 1\% of the
           \ac{mee} minimum-time optimum in under a second. The optimizer earns
-          its cost through coasting, slot targeting and the fuel--dose trade,
-          whose knee buys 11\% less dose for 0.5\% more propellant.
+          its cost through coasting, slot targeting including phase, and the
+          trade between propellant and radiation.
     \item \textbf{Flying.} Every open-loop plan drifts: Edelbaum in
           eccentricity ($e = 0.048$), the optimized plan in semimajor axis and
-          phase (19--215~m/s of trim). Feedback fixes the shape for about 7\%
-          more propellant, but not the plane: 15\degree\ off for one
-          satellite, up to 31\degree\ across the shell.
+          then phase (80--135\degree, 27--43~m/s of trim). Ruggiero's feedback
+          fixes the shape for about 7\% more propellant but not the plane:
+          15\degree\ off for one satellite, up to 31\degree\ across the shell.
+          Tracking the optimized plan with LQR fixes both, arriving within
+          about 1~km, 0.01\degree\ in plane and 0.1\degree\ in phase for the
+          same propellant.
     \item \textbf{Architecture.} For one satellite, electric is infeasible
           below 26.5~days and lighter beyond 38~days, 3$\times$ by 240~days.
           For the constellation, buying six \ac{raan}s costs about 70~days with
           either engine, which pushes the electric crossover to about
           110~days. $\dv$ is the wrong currency: impulsive needs less $\dv$ but
           six times the propellant.
-    \item \textbf{Radiation.} The transfer costs the arrays about 13\% of their
-          power, and minimizing ionizing dose does not protect them.
+    \item \textbf{Radiation.} The minimum-fuel transfer costs the arrays about
+          13\% of their power. Minimizing ionizing dose does not protect them;
+          minimizing displacement damage buys back about 3\% at twice the
+          propellant. No single objective protects both electronics and
+          arrays.
 \end{enumerate}
 Plan with an optimizer, fly with feedback, and let the deadline pick the
 engine.
-
-\todo{Three of the four steering laws are open loop, and the two that fail do
-so for the same reason: an averaged or planned model cannot see what
-thrusting on part of a revolution does to the shape of the orbit. Evidence:
-Edelbaum $e = 0.102$; Case A validates at $e = 0.0561$; Apa reaches
-$e = 0.15$. The noise study adds the controlled experiment.}
-
-\todo{Secondary findings: node change is nearly free if you are patient;
-formulation-dependent results flagged as such.}
 
 \section{Future Directions}\label{sec:future}
 The models are the first place to extend this work. Every result here uses
