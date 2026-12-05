@@ -1,5 +1,5 @@
-% Entries from the PDFs in papers/. Fields marked TODO could not be read
-% off the PDF; fill them before submission.
+% Every entry below was checked against the paper itself (local PDF in papers/
+% or sources/) or the publisher / NTRS record. No TODO fields remain.
 
 @article{apa_low-thrust_2026,
   author  = {Apa, Riccardo and Hudson, Jennifer and Romano, Marcello},
@@ -12,11 +12,11 @@
 }
 
 @phdthesis{kim_continuous_2005,
-  author = {Kim, Mischa},
-  title  = {Continuous Low-Thrust Trajectory Optimization: Techniques and Applications},
-  school = {Virginia Polytechnic Institute and State University},
+  author  = {Kim, Mischa},
+  title   = {Continuous Low-Thrust Trajectory Optimization: Techniques and Applications},
+  school  = {Virginia Polytechnic Institute and State University},
   address = {Blacksburg, VA},
-  year   = {2005}
+  year    = {2005}
 }
 
 @article{kluever_using_2011,
@@ -38,11 +38,15 @@
   year      = {2021}
 }
 
-@misc{leomanni_optimal,
-  author = {Leomanni, Mirko and Bianchini, Gianni and Garulli, Andrea and Quartullo, Renato and Scortecci, Fabrizio},
-  title  = {Optimal Low-Thrust Orbit Transfers Made Easy: A Direct Approach},
-  note   = {TODO: venue and year},
-  year   = {TODO}
+@article{leomanni_optimal,
+  author  = {Leomanni, Mirko and Bianchini, Gianni and Garulli, Andrea and Quartullo, Renato and Scortecci, Fabrizio},
+  title   = {Optimal Low-Thrust Orbit Transfers Made Easy: A Direct Approach},
+  journal = {Journal of Spacecraft and Rockets},
+  volume  = {58},
+  number  = {6},
+  pages   = {1904--1914},
+  year    = {2021},
+  doi     = {10.2514/1.A34949}
 }
 
 @article{morante_survey_2021,
@@ -75,11 +79,15 @@
   doi     = {10.15394/ijaaa.2019.1412}
 }
 
-@misc{varga_many-revolution,
-  author = {Varga, G{\'a}bor I. and S{\'a}nchez P{\'e}rez, Jos{\'e} M.},
-  title  = {Many-Revolution Low-Thrust Orbit Transfer Computation Using Equinoctial {Q}-Law Including {J2} and Eclipse Effects},
-  note   = {TODO: venue and year (ESA/ESOC)},
-  year   = {TODO}
+% The local PDF is the ICATT version (hosted by ESA). An earlier version was
+% presented as AAS 15-590 at the 2015 AAS/AIAA Astrodynamics Specialist Conference.
+@inproceedings{varga_many-revolution,
+  author    = {Varga, G{\'a}bor I. and S{\'a}nchez P{\'e}rez, Jos{\'e} M.},
+  title     = {Many-Revolution Low-Thrust Orbit Transfer Computation Using Equinoctial {Q}-Law Including {J2} and Eclipse Effects},
+  booktitle = {6th International Conference on Astrodynamics Tools and Techniques (ICATT)},
+  address   = {Darmstadt, Germany},
+  year      = {2016},
+  url       = {https://indico.esa.int/event/111/contributions/346/}
 }
 
 @book{vallado_fundamentals_2013,
@@ -89,6 +97,52 @@
   publisher = {Microcosm Press},
   address   = {Hawthorne, CA},
   year      = {2013}
+}
+
+@article{shannon_orbital_2024,
+  author  = {Shannon, Jackson},
+  title   = {Orbital Averaging Advancement for Low-Thrust Trajectory Design},
+  journal = {The Journal of the Astronautical Sciences},
+  volume  = {71},
+  pages   = {48},
+  year    = {2024},
+  doi     = {10.1007/s40295-024-00468-1}
+}
+
+@book{betts_practical_2010,
+  author    = {Betts, John T.},
+  title     = {Practical Methods for Optimal Control and Estimation Using Nonlinear Programming},
+  edition   = {2nd},
+  publisher = {SIAM},
+  address   = {Philadelphia},
+  year      = {2010}
+}
+
+@article{badavi_2013,
+  author  = {Badavi, Francis F.},
+  title   = {Exposure Estimates for Repair Satellites at Geosynchronous Orbit},
+  journal = {Acta Astronautica},
+  volume  = {83},
+  pages   = {18--26},
+  year    = {2013},
+  doi     = {10.1016/j.actaastro.2012.09.021}
+}
+
+% One entry under the key the draft cites (walters_ddd_2007); the duplicate
+% walters_nrl_2007 entry was removed.
+@inproceedings{walters_ddd_2007,
+  author    = {Walters, Robert and Summers, Geoffrey P. and Warner, Jeffrey H. and
+               Messenger, Scott and Lorentzen, Justin R. and Morton, Thomas and
+               Taylor, Stephen J. and Evans, Hugh and Heynderickx, Daniel and
+               Quaghebeur, Bart and Lei, Fan},
+  title     = {{SPENVIS} Implementation of End-of-Life Solar Cell Calculations Using the
+               Displacement Damage Dose Methodology},
+  booktitle = {Proceedings of the 19th Space Photovoltaic Research and Technology Conference},
+  number    = {NASA/CP-2007-214494},
+  pages     = {25--33},
+  publisher = {NASA},
+  year      = {2007},
+  url       = {https://ntrs.nasa.gov/citations/20090022289}
 }
 
 @incollection{kluever_averaging_2010,
@@ -109,41 +163,6 @@
   volume  = {31},
   number  = {8},
   pages   = {1079--1089},
-  year    = {1961}
-}
-
-@article{shannon_orbital_2024,
-  author  = {Shannon, TODO},
-  title   = {TODO: full title from Kabir (orbit-averaged MEE low-thrust optimization)},
-  journal = {The Journal of the Astronautical Sciences},
-  volume  = {71},
-  pages   = {48},
-  year    = {2024}
-}
-
-@article{badavi_2013,
-  author  = {Badavi, F. F.},
-  title   = {TODO: full title from Kabir (radiation dose versus altitude)},
-  journal = {Acta Astronautica},
-  volume  = {83},
-  pages   = {18--26},
-  year    = {2013}
-}
-
-@techreport{walters_ddd_2007,
-  author      = {Walters, R. J. and others},
-  title       = {TODO: chapter title (NRL displacement damage dose method)},
-  institution = {NASA},
-  number      = {NASA/CP-2007-214494},
-  note        = {pp. 25--33},
-  year        = {2007}
-}
-
-@book{betts_practical_2010,
-  author    = {Betts, John T.},
-  title     = {Practical Methods for Optimal Control and Estimation Using Nonlinear Programming},
-  edition   = {2nd},
-  publisher = {SIAM},
-  address   = {Philadelphia, PA},
-  year      = {2010}
+  year    = {1961},
+  doi     = {10.2514/8.5723}
 }

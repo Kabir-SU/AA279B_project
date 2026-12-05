@@ -84,10 +84,11 @@ uses four steering laws: Edelbaum's open-loop solution, Ruggiero's element
 feedback, an orbit-averaged costate optimizer with LQR tracking, and
 bang-bang \ac{raan} phasing, all flown in the same \ac{eci} propagator with
 J2, drag and eclipse. Every open-loop plan drifts when flown: Edelbaum
-arrives with $e = 0.048$, and the optimized plan misses its slot by
+ends its plan with $e = 0.048$, and the optimized plan misses its slot by
 80--135\degree\ of phase. Ruggiero's feedback fixes the shape of the orbit for
 7\% more propellant but misses the plane by up to 31\degree; tracking the
-optimized plan with LQR closes the slot to about 1~km and 0.1\degree. For one
+optimized plan with LQR closes the slot to about 1~km and 0.1\degree\ for
+minimum fuel, and within 4~km and 0.5\degree\ for the dose-optimal plans. For one
 satellite, electric propulsion is infeasible below 26~days and lighter than
 chemical beyond 38~days, three times lighter by 240~days; buying six planes
 from one launch pushes the constellation crossover to about 110~days. The
@@ -158,7 +159,8 @@ deployment at equal delivered payload across deadlines.
 
 \subsection{Target constellation}
 The target is a GPS-like Walker 24/6/1 shell: $T = 24$ satellites in
-$P = 6$ circular planes at $a = 26578$~km and $i = 55\degree$, with phasing
+$P = 6$ circular planes at $a = 26578$~km (26\,560~km in the optimizer and
+Ruggiero runs) and $i = 55\degree$, with phasing
 parameter $F = 1$. Slot $s$ of plane $p$ has
 \begin{equation}
     \Om_p = \Om_0 + \frac{2\pi p}{P}, \qquad
@@ -274,7 +276,7 @@ Table~\ref{tab:common}; they differ only in propulsion.
         \midrule
         Target          & \multicolumn{2}{l}{Walker 24/6/1, $a = 26578$~km, $i = 55\degree$} \\
         Parking orbit   & \multicolumn{2}{l}{500~km, 55\degree, one launch} \\
-        Dynamics        & \multicolumn{2}{l}{\ac{eci}, J2 + drag, mass in state (DOP853)} \\
+        Dynamics        & \multicolumn{2}{l}{\ac{eci}, J2 + drag (off in the shared electric case), mass in state} \\
         Payload         & \multicolumn{2}{l}{400~kg delivered per satellite} \\
         Tankage         & \multicolumn{2}{l}{0.12 of propellant mass} \\
         Deadlines       & \multicolumn{2}{l}{20--240~d} \\
@@ -739,7 +741,7 @@ afterwards and the spread is locked in. The planner is closed form: each
 target offset fixes one $\Delta a$, found by a scalar root solve that
 accounts for mass depletion, so the second burn is shorter than the first.
 Over a 140-day window, six satellites reach offsets of 0\degree\ to
-300\degree\ in 60\degree\ steps for 152.5~kg of propellant in total, with
+300\degree\ in 60\degree\ steps (Fig.~\ref{fig:raan-phasing}) for 152.5~kg of propellant in total, with
 errors of $+0.25\degree$ to $+1.37\degree$ in the full \ac{eci} propagation.
 
 \paragraph{Why RAAN is excluded from the feedback law.}
@@ -1099,8 +1101,9 @@ the single-satellite thresholds are the best case for electric.
           fixes the shape for about 7\% more propellant but not the plane:
           15\degree\ off for one satellite, up to 31\degree\ across the shell.
           Tracking the optimized plan with LQR fixes both, arriving within
-          about 1~km, 0.01\degree\ in plane and 0.1\degree\ in phase for the
-          same propellant.
+          about 1~km, 0.01\degree\ in plane and 0.1\degree\ in phase for
+          minimum fuel (within 4~km and 0.5\degree\ for the dose-optimal
+          plans), for the same propellant.
     \item \textbf{Architecture.} For one satellite, electric is infeasible
           below 26.5~days and lighter beyond 38~days, 3$\times$ by 240~days.
           For the constellation, buying six \ac{raan}s costs about 70~days with
@@ -1214,13 +1217,6 @@ negligible at GPS altitude and matters only in the parking and drift orbits.
     \includegraphics[width=5in]{cape_canaveral_sso_elements.png}
     \caption{Cape Canaveral to SSO under Ruggiero feedback.}
     \label{fig:cape-elements}
-\end{figure}
-
-\begin{figure}[h]
-    \centering
-    \includegraphics[width=\linewidth]{thrust_noise_arrival_dispersion.png}
-    \caption{Arrival dispersion under thrust execution noise.}
-    \label{fig:noise-dispersion}
 \end{figure}
 
 \begin{figure}[h]
