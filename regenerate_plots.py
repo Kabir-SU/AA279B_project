@@ -108,6 +108,10 @@ RUNS: list[Run] = [
     # and the MEE optimizer can be compared on one problem.
     Run("gps_mee_ruggiero", _module("gps_mee_ruggiero"), 95.6,
         tags={"slow", "noplots"}),
+    # All 24 slots, 10 worker processes; measured 2026-12-04 on 10 cores.
+    Run("gps_mee_ruggiero_constellation",
+        _module("gps_mee_ruggiero", "--constellation"), 1172.0,
+        tags={"slow", "noplots"}),
     Run("raan_phasing", _module("raan_phasing", "--no-show"), 62.3,
         tags={"slow"}),
     # leo_to_geo (LEO->LEO) is deliberately absent: its NLP does not

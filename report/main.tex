@@ -66,7 +66,7 @@
 \author{
     Colin Skinner, Kabir Cheema, \textit{Stanford University}
     \vspace{1mm} \\
-    \{\href{mailto:colin13@stanford.edu}{colin13}, \href{mailto:TODO@stanford.edu}{kabirc2}\}@stanford.edu % <- removes trailing whitespace
+    \{\href{mailto:colin13@stanford.edu}{colin13}, \href{mailto:kabirc2@stanford.edu}{kabirc2}\}@stanford.edu % <- removes trailing whitespace
     }
 
 \begin{document}
@@ -889,11 +889,34 @@ and has no term that corrects \ac{raan}.
 waiting the first-order J2 time (0--69~days) for its plane, every satellite
 reaches the right shape ($e \approx 3\times10^{-4}$, $i = 55.000\degree$) for
 3345~kg in total, 7\% over the \ac{mee} minimum-fuel campaign's 3124~kg.
-The planes miss by up to 31\degree. The first-order wait assumes every
-satellite flies the same transfer, but departing later changes the eclipse
-geometry, hence the transfer and its J2 drift; the optimizer re-solves each
-wait and does not have this problem. The optimized plan itself is flown in
+The planes miss by up to 31\degree\ (Table~\ref{tab:shell}). The first-order
+wait assumes every satellite flies the same transfer, but departing later
+changes the eclipse geometry, hence the transfer and its J2 drift; the
+optimizer re-solves each wait and does not have this problem. In-plane phase
+is worse still: neither the law nor the wait targets it, so satellites land
+anywhere from 3\degree\ to 176\degree\ from their slots, with no pattern
+within a plane. The optimized plan itself is flown in
 Section~\ref{sub:res-tracking}.
+
+\begin{table}[h]
+    \centering
+    \caption{Ruggiero full shell, errors relative to slot (0,0) after
+        170~days. All 24 reach $e \le 4\times10^{-4}$ and
+        $i = 55.000 \pm 0.002\degree$.}
+    \label{tab:shell}
+    \begin{tabular}{ccccc}
+        \toprule
+        Plane & Wait [d] & \ac{raan} error [deg] & $|$Phase error$|$ [deg] & Propellant [kg] \\
+        \midrule
+        0 & 0.0  & $-0.2$ to $0.0$   & 0--102  & 140.7 \\
+        1 & 69.0 & $-2.6$ to $-2.4$  & 44--142 & 141.7 \\
+        2 & 55.2 & $+11.6$ to $+12.0$ & 3--170  & 142.4 \\
+        3 & 41.4 & $+3.5$ to $+3.7$  & 81--136 & 139.1 \\
+        4 & 27.6 & $+31.1$ to $+31.5$ & 27--143 & 137.6 \\
+        5 & 13.8 & $+19.9$ to $+20.0$ & 94--176 & 134.8 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
 
 The same pattern holds on a plane-changing transfer from Cape Canaveral to
 \ac{sso} (Appendix~\ref{app:figures}, Fig.~\ref{fig:cape-elements}).
